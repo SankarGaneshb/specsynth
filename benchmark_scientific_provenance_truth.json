@@ -1,5 +1,6 @@
 {
-  "timestamp_utc": "2026-11-28T16:34:33.224120+00:00",
+  "timestamp_utc": "2026-11-28T18:28:10.401607+00:00",
+  "commit_sha": "899c70573ed9e6d361e78cf68c878fc10c21c00f",
   "milestone": "P1 / Issue #33",
   "overall_status": "ALL_PASSED",
   "passed_criteria": 7,
@@ -98,7 +99,8 @@
         "no_fallback_tng": true,
         "no_fallback_snap": true,
         "no_hardcoded_cosmology": true,
-        "has_verification_status": true
+        "has_verification_status": true,
+        "react_lifecycle_test_passed": true
       }
     },
     {
