@@ -2,7 +2,7 @@
 
 **Snapshot date:** 2026-11-28  
 **Repository:** [SankarGaneshb/specsynth](https://github.com/SankarGaneshb/specsynth)  
-**Reviewed implementation baseline:** `99af4f2d121b4e512ec9ffbe62574eb707a4c9fa`  
+**Reviewed implementation baseline:** `899c70573ed9e6d361e78cf68c878fc10c21c00f` (remediation); current `main` evidence-record commit: `a5649c54fc1493cefb38f084c823bd85b8c6031e`  
 **Status:** Initial qualitative baseline — not a certification or a percentage-complete claim.
 
 > Specsynth is the scientific framework. PerandamΨ is its integrated interactive research environment, not a separate product. The PerandamΨ Cosmic Galaxy Challenge is a separate programme and is not included in this scorecard.
@@ -57,11 +57,11 @@ This is a cautious qualitative baseline based on the repository evidence and rev
 | 5 | External engine integration | In progress | E2 | Adapter/conformance examples and an external-plugin demonstration exist. | Complete an end-to-end integration with an independently maintained engine without modifying the Specsynth core. |
 | 6 | 3D galaxy modelling and source assets | In progress | E2–E3; authenticity not certified here | 3D contracts, rendering path and source-asset verification code are present. | Independently verify the actual asset bytes, trusted manifest, embedded metadata, data access terms and scientific interpretation. |
 | 7 | Cosmic-time and galaxy evolution | In progress | E2–E3 | Evolution/merger-tree workflows and structural checks exist. | Validate source lineage, physical assumptions, mass accounting and derived quantities against independent references; document tolerances and limitations. |
-| 8 | Source provenance and execution provenance | In progress | E2–E3; open review gate | Separate source and execution provenance contracts and Issue #33 remediation are present in the latest implementation commit. | Close Issue #33 only after trusted-manifest verification, fail-closed behaviour, actual UI lifecycle tests and Python/Node/API/export parity are demonstrated. |
+| 8 | Source provenance and execution provenance | In progress | E3 for tested software controls; E2 for trust architecture; no E4 | `899c705` adds a registry-based manifest resolver, actual-byte SHA-256 checks, required identity fields, a guarded `SourceProvenance` constructor, negative tests and a commit-linked benchmark. | Trust registry remains mutable/exported; Node accepts a caller-supplied registry override; the verification token is a module-level Python object, not a robust trust boundary; manifest authenticity is not anchored to a separately trusted digest/signature/release; keep G1 open. |
 | 9 | Reproducibility and lineage | In progress | E2 | Provenance structures and reproducibility-oriented workflows are present. | Demonstrate clean-environment reproduction from immutable inputs through parameters, software versions, outputs and exports. |
 | 10 | Python MCP interoperability | Implemented | E2–E3 | Python MCP server and canonical tool contracts exist. | Verify actual transport-level behaviour, error semantics, schema compatibility and reproducibility for supported workflows. |
-| 11 | Node.js MCP and cross-runtime parity | In progress | E2–E3 | Node server and parity tests exist. | Compare complete normalized positive and negative response fixtures across runtimes; add transport-level acceptance evidence. |
-| 12 | PerandamΨ integrated research environment | Implemented | E2–E3; scientific display trust remains gated | Interactive exploration, visualisation and provenance/execution UI components exist. | Verify every displayed result against its current input, source lineage and actual execution path using browser-level tests. |
+| 11 | Node.js MCP and cross-runtime parity | In progress | E3 for selected handler/verification fixtures; E2 for full interface parity | `899c705` adds Python/Node checks for registered vs unregistered manifests, missing assets and selected verification outcomes. | Remove production registry override; prove registry immutability/authority; test full HDF5 metadata parity (not just HDF5 magic in Node); expand negative/malformed/missing-metadata fixtures and transport/API/export parity. |
+| 12 | PerandamΨ integrated research environment | Implemented | E3 for selected lifecycle behaviour; E2 for provenance display correctness | `899c705` adds a mounted JSDOM/React lifecycle test for rapid input changes, superseded requests and backend failure/malformed/network fallback. Fingerprint guards are present. | `ProvenanceModal.tsx` still synthesises fallback source/execution provenance, defaults absent source mode to `cached_reference`, derives `verified_authentic` from a status field, invents backend URL/timestamp/latency presentation, and hardcodes descriptive claims/coordinate frame. Render only the selected record's validated payload; show unavailable fields as unavailable. |
 | 13 | Documentation and reviewer readiness | In progress | E1–E2 | Governance and reviewer-readiness documentation exist. | Reconcile claims and evidence to the exact reviewed commit; label reported, reproduced, skipped and independently validated results distinctly. |
 | 14 | Independent scientific review | Not started / not established | E0–E1 | Review questions and a claim-to-evidence approach have been identified. | Obtain qualified external review of a small, well-defined set of scientific workflows and publish scope, findings and limitations. |
 
@@ -73,10 +73,10 @@ These gates are release controls, not an averaged score. A release cannot claim 
 
 | Gate | Requirement | Evidence required | Initial status |
 |---|---|---|---|
-| G1 — Data authenticity | Inputs are correctly identified and their provenance claims are justified. | Trusted source manifests, byte-level integrity checks where applicable, metadata validation, licensing/access records and explicit unknown states. | Open — do not treat repository assertions as independent certification. |
+| G1 — Data authenticity | Inputs are correctly identified and their provenance claims are justified. | Trusted source manifests, byte-level integrity checks where applicable, metadata validation, licensing/access records and explicit unknown states. | Open — byte hashing and a registry are implemented, but the registry is mutable/exported and Node exposes a registry override; manifest authority is not independently anchored; HDF5 metadata checks can be skipped/incomplete. |
 | G2 — Scientific correctness | Bounded calculations agree with accepted independent methods/data within documented tolerances. | Reference comparisons, dimensional/unit checks, physical invariants, domain limits, uncertainty and failure analysis. | Partial — selected tests exist; comprehensive independent validation is not established. |
 | G3 — Reproducibility | A reviewer can reproduce a result from recorded inputs and configuration. | Immutable input identity, parameters, code/dependency versions, execution record, deterministic or characterised stochastic behaviour, and repeat-run comparison. | Partial — end-to-end evidence still required. |
-| G4 — Interface integrity | UI, Python, Node MCP, API and exports report the same result semantics and provenance. | Behavioural, browser E2E, transport and cross-runtime parity tests, including failure and stale-response cases. | Open — Issue #33 remains a review gate. |
+| G4 — Interface integrity | UI, Python, Node MCP, API and exports report the same result semantics and provenance. | Behavioural, browser E2E, transport and cross-runtime parity tests, including failure and stale-response cases. | Open — a real React lifecycle test and selected Python/Node verification parity fixtures are now reported for `899c705`; modal provenance synthesis and broader API/export/transport parity remain unresolved. |
 | G5 — Independent review | Qualified people outside the implementation team review bounded scientific claims. | Reviewer identity/qualification, scope, evidence package, findings and resolution record. | Not established. |
 | G6 — Release readiness | All release claims are supported and limitations are visible. | G1–G5 disposition, known-issues register, reproducible test report, versioned documentation and sign-off. | Not ready to claim scientific validation. |
 
@@ -143,6 +143,49 @@ Report counts with their denominator and scope. Never report a percentage if the
 4. Define a small independent scientific validation suite: one spectral-synthesis workflow, one cosmology/physical calculation, one 3D source-data workflow and one evolution workflow.
 5. Arrange an external astrophysicist review of that bounded evidence package.
 
-## 10. Snapshot disclaimer
+
+## 10. Review update — 2026-11-28 (Issue #33)
+
+**Reviewed implementation commit:** [`899c70573ed9e6d361e78cf68c878fc10c21c00f`](https://github.com/SankarGaneshb/specsynth/commit/899c70573ed9e6d361e78cf68c878fc10c21c00f)  
+**Evidence-record commit:** [`a5649c54fc1493cefb38f084c823bd85b8c6031e`](https://github.com/SankarGaneshb/specsynth/commit/a5649c54fc1493cefb38f084c823bd85b8c6031e)  
+**Evidence files:** `benchmark_scientific_provenance_truth.json` and `baseline_verification_report.json` now name `899c705` as the tested commit. The benchmark records 7/7 software criteria as passing, including a React lifecycle test; the baseline report records P0 conformance. These are project-generated engineering reports, not independent scientific validation. The combined commit status query returned no status entries, and the available commit-workflow lookup is PR-run-filtered; therefore this review does not claim that all CI workflows were independently confirmed for this SHA.
+
+### Improvements accepted in this review
+
+- Registry-based manifest resolution rejects arbitrary/co-located manifests under the default path.
+- Python and Node hash actual asset bytes and require simulation name, snapshot and subhalo identity fields.
+- The normal public `SourceProvenance` constructor rejects a caller-supplied `VERIFIED` status.
+- Python/Node verification tests cover selected trusted/untrusted manifest and missing/tampered asset cases.
+- A mounted React component lifecycle test now exercises rapid input changes, superseded responses and backend failure/malformed/network fallback paths.
+- The evidence reports now identify the implementation commit rather than the earlier parent baseline.
+
+### Remaining findings — keep G1 and G4 open
+
+1. **Trust registry is not yet an immutable trust anchor (P1).** Python exports the mutable `TRUSTED_MANIFEST_REGISTRY` from `specsynth.contracts`; callers can mutate it. Node exports the registry and `verifySimulationAsset(filePath, manifestPath, registryOverride)` accepts a caller-provided registry override. A caller able to supply/register a manifest can therefore redefine what the verifier calls trusted. The Python `_OPERATIVE_VERIFICATION_TOKEN` is also a module-level object reachable by importing the module; it is a useful API guard, not a security boundary. Remove production override paths, make registry configuration controlled and immutable, and prevent untrusted runtime input from altering verification authority.
+2. **Manifest authenticity is not independently anchored (P1).** The registry maps names to repository-local manifest paths, but this review did not find a separately pinned manifest digest, signed provenance statement, trusted release identity or equivalent mechanism that protects the manifest itself from alteration alongside the asset. A checksum proves that bytes match the manifest; it does not prove that the manifest's scientific assertions are authentic. Establish and document the trust root and threat model.
+3. **HDF5 inspection is not uniformly fail-closed (P1).** Python catches `ImportError` from `h5py` and continues, so a file can be marked verified after byte checksum without required embedded metadata/dataset inspection. It also only compares selected Header attributes when present. Node checks the HDF5 magic header but does not parse HDF5 Header attributes/datasets; linked WebGL metadata is checked only if the file happens to exist, with absence silently ignored. Required inspection must either run and validate all required metadata in both runtimes or return UNKNOWN/INVALID; missing required metadata/dependencies must never be promoted to VERIFIED.
+4. **PerandamΨ provenance modal still manufactures display values (P1).** Current `ProvenanceModal.tsx` constructs fallback source provenance, defaults missing data mode to `cached_reference`, infers `verified_authentic` from a status string, synthesises execution provenance and a timestamp, emits a backend URL based on connectivity, uses a synthetic '<1' latency for browser execution, and includes hardcoded descriptive/cosmology/coordinate-frame claims. Replace this with rendering of the selected result's validated source and execution payload only. Unknown or absent values must remain explicitly unavailable; connectivity must not create execution evidence.
+5. **Verification evidence needs stronger behavioural coverage (P2).** The 7/7 benchmark is authored by the project and includes code-level assertions; it is useful regression evidence but not an independent audit. The Python/Node parity tests cover a small set of cases and do not yet establish equivalent full HDF5 metadata validation, tampered/altered trust-root handling, all malformed manifests, missing dependencies, or API/export/transport parity. Publish test command, environment, full output, skips and exact SHA for each run; do not interpret this report as E4.
+
+### Updated disposition
+
+- Issue #33: **Open — P1 remediation in progress**.
+- Dimension 8: **In progress; E3 only for selected software controls**.
+- Dimension 11: **In progress; selected cross-runtime verification parity tested**.
+- Dimension 12: **Implemented; selected lifecycle behaviour tested; provenance display correctness remains incomplete**.
+- G1 Data authenticity: **Open**.
+- G4 Interface integrity: **Open**.
+- G2 scientific correctness, G3 reproducibility and G5 independent review are not advanced by these software remediation tests.
+
+### Next implementation order
+
+1. Close the trust-root/registry mutability issue and define manifest authority.
+2. Make HDF5 metadata inspection mandatory and equivalent in Python and Node, with fail-closed dependency behaviour.
+3. Remove all synthesized provenance from `ProvenanceModal` and bind its display to the selected validated payload.
+4. Expand adversarial and cross-runtime tests, then attach exact-commit CI and test evidence.
+
+---
+
+## 11. Snapshot disclaimer
 
 This document is a project-management and evidence-governance instrument. Its qualitative statuses are an initial reviewer assessment, not an exhaustive audit, scientific certification, endorsement of every repository claim or guarantee of correctness. Update each row only when new, traceable evidence supports the change.
