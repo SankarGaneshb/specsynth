@@ -6,10 +6,13 @@ Validates exact numerical, schema, and behavioral parity across both runtimes.
 from __future__ import annotations
 
 import json
+from pathlib import Path
 import subprocess
 import pytest
 
 from specsynth.mcp.server import SpecsynthMCPServer
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
 
 
 def run_node_mcp_call(tool_name: str, arguments: dict) -> dict:
@@ -211,3 +214,52 @@ def test_legacy_aliases_across_languages():
     # Calling sps_* on Node server works
     node_data = run_node_mcp_call("sps_calculate_cosmology", {"redshift": 1.0})
     assert "luminosity_distance_mpc" in node_data
+
+
+def test_verification_rules_cross_language_parity(tmp_path):
+    """WP4: Python and Node must enforce identical trust rules on verification (registry, identity, checksum)."""
+    from specsynth.contracts.data_mode import verify_simulation_asset, VerificationStatus
+
+    real_hdf5 = REPO_ROOT / "sample_models" / "3d" / "tng100_subhalo_real.hdf5"
+    real_manifest = REPO_ROOT / "sample_models" / "3d" / "tng100_subhalo_real_manifest.json"
+    fake_manifest = tmp_path / "unregistered_manifest.json"
+    fake_manifest.write_text(
+        json.dumps({
+            "simulation": {"name": "IllustrisTNG-100-1", "snapshot": 99, "subhalo_id": 424601},
+            "checksums": {"hdf5_sha256": "8f5853a5fb4b5af9eaf2e67e39e9ce8c7bb04018d61c37b58d609f4731860c31"},
+        }),
+        encoding="utf-8",
+    )
+
+    def run_node_verify(file_arg: str, manifest_arg: str | None) -> dict:
+        m_js = "null" if manifest_arg is None else json.dumps(str(manifest_arg))
+        f_js = json.dumps(str(file_arg))
+        script = (
+            "import { verifySimulationAsset } from './perandam-psi/mcp_server.mjs'; "
+            f"console.log(JSON.stringify(verifySimulationAsset({f_js}, {m_js})));"
+        )
+        res = subprocess.run(
+            ["node", "--input-type=module", "-e", script],
+            cwd=str(REPO_ROOT),
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        return json.loads(res.stdout.strip())
+
+    # 1. Authentic asset + registered manifest -> verified in both
+    py_st1, _, _ = verify_simulation_asset(str(real_hdf5), str(real_manifest))
+    nd_res1 = run_node_verify(str(real_hdf5), str(real_manifest))
+    assert py_st1.value == nd_res1["status"] == "verified"
+
+    # 2. Authentic asset + unregistered manifest -> invalid in both
+    py_st2, py_msg2, _ = verify_simulation_asset(str(real_hdf5), str(fake_manifest))
+    nd_res2 = run_node_verify(str(real_hdf5), str(fake_manifest))
+    assert py_st2.value == nd_res2["status"] == "invalid"
+    assert "Untrusted manifest rejected" in py_msg2
+    assert "Untrusted manifest rejected" in nd_res2["error"]
+
+    # 3. Missing asset -> invalid in both
+    py_st3, _, _ = verify_simulation_asset("nonexistent.hdf5", str(real_manifest))
+    nd_res3 = run_node_verify("nonexistent.hdf5", str(real_manifest))
+    assert py_st3.value == nd_res3["status"] == "invalid"

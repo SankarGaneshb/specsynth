@@ -14,7 +14,7 @@ Enforces non-promotion, authentic manifest checking, and truth-in-labeling invar
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass, field
+from dataclasses import InitVar, asdict, dataclass, field
 from datetime import datetime, timezone
 from enum import Enum
 import hashlib
@@ -130,13 +130,17 @@ class ExecutionMode(str, Enum):
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
-AUTHORITATIVE_MANIFESTS: dict[str, Path] = {
+TRUSTED_MANIFEST_REGISTRY: dict[str, Path] = {
     "tng100_subhalo_real": REPO_ROOT / "sample_models" / "3d" / "tng100_subhalo_real_manifest.json",
     "tng100_subhalo_424601": REPO_ROOT / "sample_models" / "3d" / "tng100_subhalo_real_manifest.json",
     "tng_424601": REPO_ROOT / "sample_models" / "3d" / "tng100_subhalo_real_manifest.json",
     "424601": REPO_ROOT / "sample_models" / "3d" / "tng100_subhalo_real_manifest.json",
     "tng100_subhalo_424601_sublink": REPO_ROOT / "sample_models" / "evolution" / "tng100_subhalo_424601_sublink_manifest.json",
+    "tng100_subhalo_424601_sublink_tree": REPO_ROOT / "sample_models" / "evolution" / "tng100_subhalo_424601_sublink_manifest.json",
 }
+
+# Private module-level token; only from_verified_asset() may mint verified SourceProvenance.
+_OPERATIVE_VERIFICATION_TOKEN = object()
 
 
 @dataclass
@@ -146,8 +150,9 @@ class SourceProvenance:
     Guarantees evidence-based verification and disallows manufactured metadata.
 
     Enforces Rule 1: Verification must be an operation, not a field.
-    A caller cannot self-certify authenticity by simply passing verification_status='verified'.
-    Verified status must emerge from an operative manifest and file byte verification.
+    A caller cannot self-certify authenticity by passing verification_status='verified'
+    to the public constructor. Verified status is constructible ONLY via
+    SourceProvenance.from_verified_asset().
     """
     data_mode: DataMode
     source_name: str
@@ -163,8 +168,9 @@ class SourceProvenance:
     manifest_path: Optional[str] = None
     parent_provenance: Optional[dict[str, Any]] = None
     version: str = "1.0.0"
+    _verification_token: InitVar[Any] = None
 
-    def __post_init__(self) -> None:
+    def __post_init__(self, _verification_token: Any = None) -> None:
         if isinstance(self.data_mode, str):
             self.data_mode = DataMode.from_str(self.data_mode)
         if isinstance(self.verification_status, str):
@@ -172,37 +178,16 @@ class SourceProvenance:
         if not self.source_name:
             raise ValueError("source_name must not be empty in SourceProvenance")
 
-        # Rule 1 Enforcement: Verification must be an operation, not a field
+        # Rule 1 Enforcement: Verification must be an operation, not a field.
+        # Public construction with VERIFIED is unconditionally forbidden — even if
+        # manifest_path and content_sha256 are supplied by the caller.
         if self.verification_status == VerificationStatus.VERIFIED:
-            if not self.manifest_path or not os.path.exists(self.manifest_path):
+            if _verification_token is not _OPERATIVE_VERIFICATION_TOKEN:
                 raise ValueError(
-                    "Rule 1 Violation: verification_status cannot be set to 'verified' without an "
-                    f"authoritative manifest on disk (manifest_path={self.manifest_path}). "
-                    "Use SourceProvenance.from_verified_asset() to verify through an operative check."
-                )
-            if not self.content_sha256:
-                raise ValueError(
-                    "Rule 1 Violation: verification_status cannot be set to 'verified' without an "
-                    "operative cryptographic content_sha256 matching the authoritative manifest."
-                )
-            # Validate that manifest actually exists and matches expected content_sha256
-            try:
-                with open(self.manifest_path, "r", encoding="utf-8") as f:
-                    m_data = json.load(f)
-                m_checksums = m_data.get("checksums", {})
-                expected_digest = (
-                    m_checksums.get("hdf5_sha256")
-                    or m_checksums.get("tree_json_sha256")
-                    or m_checksums.get("sha256")
-                )
-                if expected_digest and self.content_sha256.lower() != expected_digest.lower():
-                    raise ValueError(
-                        f"Rule 1 Violation: content_sha256 '{self.content_sha256}' does not match "
-                        f"authoritative manifest checksum '{expected_digest}' in {self.manifest_path}."
-                    )
-            except (json.JSONDecodeError, OSError) as exc:
-                raise ValueError(
-                    f"Rule 1 Violation: Failed reading authoritative manifest {self.manifest_path}: {exc}"
+                    "Rule 1 Violation: SourceProvenance cannot be directly constructed with "
+                    "verification_status='verified'. A caller-supplied verified field or digest "
+                    "is never sufficient. Use SourceProvenance.from_verified_asset() to verify "
+                    "actual asset bytes on disk against a trusted manifest."
                 )
 
         # Keep verification_state in sync for backward compatibility
@@ -227,6 +212,18 @@ class SourceProvenance:
         return d
 
     @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> SourceProvenance:
+        """Deserialize from dict without permitting self-certified VERIFIED status."""
+        allowed_fields = {
+            "data_mode", "source_name", "source_id", "snapshot", "redshift",
+            "cosmology", "checksums", "verification_status", "verification_state",
+            "content_sha256", "expected_sha256", "manifest_path",
+            "parent_provenance", "version",
+        }
+        filtered = {k: v for k, v in data.items() if k in allowed_fields}
+        return cls(**filtered)
+
+    @classmethod
     def from_verified_asset(
         cls,
         file_path: str,
@@ -235,22 +232,21 @@ class SourceProvenance:
         parent_provenance: Optional[dict[str, Any]] = None,
     ) -> SourceProvenance:
         """
-        Operative constructor: Validates actual asset file on disk against authoritative manifest.
-        Enforces Rule 1 (verification is an active operation).
+        Operative constructor: Validates actual asset file on disk against a trusted manifest.
+        Enforces Rule 1 (verification is an active operation) and WP1/WP3 (no defaults).
         """
         status, msg, manifest = verify_simulation_asset(file_path, manifest_path)
         if status != VerificationStatus.VERIFIED:
             raise ValueError(f"Operational verification failed for '{file_path}': {msg}")
 
-        sim_info = manifest.get("simulation", {})
-        source_name = sim_info.get("name", "IllustrisTNG-100-1")
-        subhalo_id = sim_info.get("subhalo_id") or manifest.get("subhalo_id")
-        snapshot = sim_info.get("snapshot") or manifest.get("snapshot")
+        sim_info = manifest["simulation"]
+        source_name = sim_info["name"]
+        subhalo_id = sim_info["subhalo_id"]
+        snapshot = sim_info["snapshot"]
         cosmology = sim_info.get("cosmology") or manifest.get("cosmology")
 
         actual_sha = compute_file_sha256(file_path)
         checksums = manifest.get("checksums", {})
-
         m_path_str = str(manifest.get("_manifest_path") or manifest_path or "")
 
         return cls(
@@ -258,7 +254,7 @@ class SourceProvenance:
             source_name=source_name,
             source_id=subhalo_id,
             snapshot=snapshot,
-            redshift=manifest.get("redshift", 0.0),
+            redshift=manifest.get("redshift"),
             cosmology=cosmology,
             checksums=checksums,
             verification_status=VerificationStatus.VERIFIED,
@@ -266,6 +262,7 @@ class SourceProvenance:
             expected_sha256=checksums.get("hdf5_sha256") or checksums.get("tree_json_sha256") or actual_sha,
             manifest_path=m_path_str,
             parent_provenance=parent_provenance,
+            _verification_token=_OPERATIVE_VERIFICATION_TOKEN,
         )
 
     @classmethod
@@ -336,26 +333,44 @@ def compute_file_sha256(file_path: str) -> str:
     return hasher.hexdigest()
 
 
-def resolve_authoritative_manifest(file_path: str, manifest_path: Optional[str] = None) -> Optional[Path]:
-    """Resolve trusted on-disk manifest for a simulation asset."""
-    if manifest_path and os.path.exists(manifest_path):
-        return Path(manifest_path).resolve()
+def _trusted_manifest_paths() -> set[Path]:
+    """Return resolved Path objects for all registered trusted manifests."""
+    return {p.resolve() for p in TRUSTED_MANIFEST_REGISTRY.values()}
+
+
+def resolve_trusted_manifest(
+    file_path: str,
+    manifest_path: Optional[str] = None,
+) -> tuple[Optional[Path], Optional[str]]:
+    """
+    WP1: Resolve a manifest strictly from TRUSTED_MANIFEST_REGISTRY.
+    Co-located manifest discovery is disabled; unregistered manifests are rejected.
+    """
+    trusted_paths = _trusted_manifest_paths()
+
+    if manifest_path:
+        candidate = Path(manifest_path).resolve()
+        if not candidate.exists():
+            return None, f"Trusted manifest not found on disk: {manifest_path}"
+        if candidate not in trusted_paths:
+            return None, (
+                f"Untrusted manifest rejected: '{manifest_path}' is not registered in "
+                "TRUSTED_MANIFEST_REGISTRY."
+            )
+        return candidate, None
 
     p = Path(file_path).resolve()
     stem = p.stem.lower()
+    for key, m_path in TRUSTED_MANIFEST_REGISTRY.items():
+        if key == stem or (len(key) >= 6 and key in stem):
+            resolved = m_path.resolve()
+            if resolved.exists():
+                return resolved, None
+            return None, f"Registered manifest '{m_path}' missing on disk."
 
-    # Check known authoritative manifests dictionary
-    for k, m_path in AUTHORITATIVE_MANIFESTS.items():
-        if k in stem or stem in k:
-            if m_path.exists():
-                return m_path.resolve()
-
-    # Look for co-located manifest
-    co_located = p.with_name(f"{p.stem}_manifest.json")
-    if co_located.exists():
-        return co_located.resolve()
-
-    return None
+    return None, (
+        f"Untrusted asset: no manifest registered in TRUSTED_MANIFEST_REGISTRY for '{file_path}'."
+    )
 
 
 def verify_simulation_asset(
@@ -363,9 +378,12 @@ def verify_simulation_asset(
     manifest_path: Optional[str] = None,
 ) -> tuple[VerificationStatus, str, dict[str, Any]]:
     """
-    Active operative verification of a simulation asset against an authoritative on-disk manifest.
-    Enforces Rule 1: Verification must be an operation, not a field.
-    Enforces Rule 2: Scientific claims must fail closed.
+    Active operative verification of a simulation asset against a registered trusted manifest.
+    Enforces:
+      - WP1: Manifest must be registered in TRUSTED_MANIFEST_REGISTRY (no arbitrary or co-located manifests)
+      - WP2 / Rule 1: Actual disk bytes hashed with SHA-256
+      - WP3: Required identity fields (simulation.name, snapshot, subhalo_id) must be present (no defaults)
+      - Source metadata cross-validation: HDF5 Header / JSON metadata must match manifest identity
     """
     if not os.path.exists(file_path):
         return (
@@ -374,11 +392,11 @@ def verify_simulation_asset(
             {},
         )
 
-    resolved_manifest_path = resolve_authoritative_manifest(file_path, manifest_path)
-    if not resolved_manifest_path or not resolved_manifest_path.exists():
+    resolved_manifest_path, err_msg = resolve_trusted_manifest(file_path, manifest_path)
+    if not resolved_manifest_path:
         return (
             VerificationStatus.INVALID,
-            f"Authoritative manifest not found on disk for asset: {file_path}",
+            err_msg or f"Trusted manifest not found for asset: {file_path}",
             {},
         )
 
@@ -388,8 +406,38 @@ def verify_simulation_asset(
     except (json.JSONDecodeError, OSError) as exc:
         return (
             VerificationStatus.INVALID,
-            f"Failed to read authoritative manifest at '{resolved_manifest_path}': {exc}",
+            f"Failed to read trusted manifest at '{resolved_manifest_path}': {exc}",
             {},
+        )
+
+    # WP3: Validate required identity fields (never supply scientific defaults)
+    sim = manifest_data.get("simulation")
+    if not isinstance(sim, dict):
+        return (
+            VerificationStatus.INVALID,
+            f"Trusted manifest '{resolved_manifest_path.name}' missing required 'simulation' metadata block.",
+            manifest_data,
+        )
+    sim_name = sim.get("name")
+    if not sim_name or not isinstance(sim_name, str) or not sim_name.strip() or sim_name.strip().lower() == "unknown":
+        return (
+            VerificationStatus.INVALID,
+            f"Trusted manifest '{resolved_manifest_path.name}' missing required 'simulation.name' identity field.",
+            manifest_data,
+        )
+    snap = sim.get("snapshot")
+    if snap is None or (isinstance(snap, str) and not snap.strip()):
+        return (
+            VerificationStatus.INVALID,
+            f"Trusted manifest '{resolved_manifest_path.name}' missing required 'simulation.snapshot' identity field.",
+            manifest_data,
+        )
+    subhalo_id = sim.get("subhalo_id")
+    if subhalo_id is None or (isinstance(subhalo_id, str) and not subhalo_id.strip()):
+        return (
+            VerificationStatus.INVALID,
+            f"Trusted manifest '{resolved_manifest_path.name}' missing required 'simulation.subhalo_id' identity field.",
+            manifest_data,
         )
 
     # Compute actual digest from disk bytes
@@ -406,22 +454,44 @@ def verify_simulation_asset(
     if not expected_sha:
         return (
             VerificationStatus.INVALID,
-            f"Authoritative manifest '{resolved_manifest_path.name}' lacks cryptographic checksum.",
+            f"Trusted manifest '{resolved_manifest_path.name}' lacks cryptographic checksum.",
             manifest_data,
         )
 
     if actual_sha.lower() != expected_sha.lower():
         return (
             VerificationStatus.INVALID,
-            f"Checksum mismatch: computed SHA-256 '{actual_sha}' does not match authoritative manifest checksum '{expected_sha}'",
+            f"Checksum mismatch: computed SHA-256 '{actual_sha}' does not match trusted manifest checksum '{expected_sha}'",
             manifest_data,
         )
 
-    # Inspect HDF5 metadata if file is HDF5 and h5py is available
+    # Inspect HDF5 metadata & validate claimed identity against source Header attrs
     if file_path.endswith(".hdf5") or file_path.endswith(".h5"):
         try:
             import h5py
             with h5py.File(file_path, "r") as h5:
+                if "Header" in h5:
+                    hdr = h5["Header"].attrs
+                    if "Simulation" in hdr:
+                        h5_sim = hdr["Simulation"].decode() if isinstance(hdr["Simulation"], bytes) else str(hdr["Simulation"])
+                        if h5_sim.strip() != sim_name.strip():
+                            return (
+                                VerificationStatus.INVALID,
+                                f"Source metadata mismatch: HDF5 Header Simulation '{h5_sim}' != manifest '{sim_name}'",
+                                manifest_data,
+                            )
+                    if "Snapshot" in hdr and int(hdr["Snapshot"]) != int(snap):
+                        return (
+                            VerificationStatus.INVALID,
+                            f"Source metadata mismatch: HDF5 Header Snapshot {int(hdr['Snapshot'])} != manifest {snap}",
+                            manifest_data,
+                        )
+                    if "SubhaloID" in hdr and int(hdr["SubhaloID"]) != int(subhalo_id):
+                        return (
+                            VerificationStatus.INVALID,
+                            f"Source metadata mismatch: HDF5 Header SubhaloID {int(hdr['SubhaloID'])} != manifest {subhalo_id}",
+                            manifest_data,
+                        )
                 # Validate presence of standard particle datasets
                 datasets_to_check = manifest_data.get("datasets_consumed", [
                     "PartType4/Coordinates",
@@ -445,7 +515,6 @@ def verify_simulation_asset(
                             manifest_data,
                         )
         except ImportError:
-            # h5py optional; file byte SHA-256 is primary cryptographic invariant
             pass
         except Exception as exc:
             return (
@@ -454,16 +523,47 @@ def verify_simulation_asset(
                 manifest_data,
             )
 
+    # Inspect JSON source metadata (e.g. SubLink merger tree)
+    elif file_path.endswith(".json"):
+        try:
+            with open(file_path, "r", encoding="utf-8") as jf:
+                jdata = json.load(jf)
+            if isinstance(jdata, dict):
+                if "simulation" in jdata and isinstance(jdata["simulation"], str):
+                    if jdata["simulation"].strip() != sim_name.strip():
+                        return (
+                            VerificationStatus.INVALID,
+                            f"Source metadata mismatch: JSON simulation '{jdata['simulation']}' != manifest '{sim_name}'",
+                            manifest_data,
+                        )
+                if "subhalo_id" in jdata and jdata["subhalo_id"] is not None:
+                    if int(jdata["subhalo_id"]) != int(subhalo_id):
+                        return (
+                            VerificationStatus.INVALID,
+                            f"Source metadata mismatch: JSON subhalo_id {jdata['subhalo_id']} != manifest {subhalo_id}",
+                            manifest_data,
+                        )
+                if "main_branch" in jdata and isinstance(jdata["main_branch"], list) and jdata["main_branch"]:
+                    z0 = jdata["main_branch"][0]
+                    if "snap_num" in z0 and int(z0["snap_num"]) != int(snap):
+                        return (
+                            VerificationStatus.INVALID,
+                            f"Source metadata mismatch: JSON main_branch[0].snap_num {z0['snap_num']} != manifest {snap}",
+                            manifest_data,
+                        )
+        except (json.JSONDecodeError, OSError, ValueError) as exc:
+            return (
+                VerificationStatus.INVALID,
+                f"JSON source metadata inspection error on {file_path}: {exc}",
+                manifest_data,
+            )
+
     # Store resolved path in return dict
     manifest_data["_manifest_path"] = str(resolved_manifest_path)
-    sim = manifest_data.get("simulation", {})
-    sim_name = sim.get("name", "IllustrisTNG-100-1")
-    snap = sim.get("snapshot", 99)
-    subhalo_id = sim.get("subhalo_id", 424601)
 
     return (
         VerificationStatus.VERIFIED,
-        f"Cryptographic SHA-256 verified ({actual_sha}) matching authoritative manifest '{resolved_manifest_path.name}' ({sim_name} Snap {snap} Subhalo {subhalo_id}).",
+        f"Cryptographic SHA-256 verified ({actual_sha}) matching trusted manifest '{resolved_manifest_path.name}' ({sim_name} Snap {snap} Subhalo {subhalo_id}).",
         manifest_data,
     )
 

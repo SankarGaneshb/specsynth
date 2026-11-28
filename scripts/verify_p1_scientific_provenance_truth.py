@@ -169,15 +169,10 @@ def run_audit() -> Dict[str, Any]:
     ac2_passed = False
     ac2_details = {}
     try:
-        sp = SourceProvenance(
-            data_mode=DataMode.CACHED_REFERENCE,
-            source_name="IllustrisTNG-100-1",
-            source_id=424601,
-            snapshot=99,
-            verification_status=VerificationStatus.VERIFIED,
-            content_sha256=EXPECTED_TNG_SHA256,
-            expected_sha256=EXPECTED_TNG_SHA256,
+        sp = SourceProvenance.from_verified_asset(
+            file_path=str(REPO_ROOT / "sample_models" / "3d" / "tng100_subhalo_real.hdf5"),
             manifest_path=str(REPO_ROOT / "sample_models" / "3d" / "tng100_subhalo_real_manifest.json"),
+            data_mode=DataMode.CACHED_REFERENCE,
         )
         ep = ExecutionProvenance(
             execution_mode=ExecutionMode.LIVE_BACKEND,
@@ -377,6 +372,15 @@ def run_audit() -> Dict[str, Any]:
         no_hardcoded_cosmology = "H0: 67.74" not in pm_src
         has_verification_status = "sourceProv.verification_status" in pm_src
 
+        # 3. Execute real React component lifecycle test (WP5)
+        lifecycle_run = subprocess.run(
+            ["node", "--experimental-strip-types", "--test", "test/galaxy_inspector_lifecycle.test.ts"],
+            cwd=str(REPO_ROOT / "perandam-psi"),
+            capture_output=True,
+            text=True,
+        )
+        lifecycle_passed = lifecycle_run.returncode == 0
+
         ac6_details["has_fingerprint"] = has_fingerprint
         ac6_details["has_match_check"] = has_match_check
         ac6_details["has_galaxy_match"] = has_galaxy_match
@@ -386,6 +390,7 @@ def run_audit() -> Dict[str, Any]:
         ac6_details["no_fallback_snap"] = no_fallback_snap
         ac6_details["no_hardcoded_cosmology"] = no_hardcoded_cosmology
         ac6_details["has_verification_status"] = has_verification_status
+        ac6_details["react_lifecycle_test_passed"] = lifecycle_passed
 
         ac6_passed = all([
             has_fingerprint,
@@ -397,6 +402,7 @@ def run_audit() -> Dict[str, Any]:
             no_fallback_snap,
             no_hardcoded_cosmology,
             has_verification_status,
+            lifecycle_passed,
         ])
     except Exception as exc:
         ac6_details["error"] = str(exc)
@@ -439,8 +445,17 @@ def run_audit() -> Dict[str, Any]:
     print(f"  AUDIT SUMMARY: {passed_checks}/{total_checks} Criteria Passed [{overall_status}]")
     print("=" * 80)
 
+    head_sha = "unknown"
+    try:
+        head_res = subprocess.run(["git", "rev-parse", "HEAD"], cwd=str(REPO_ROOT), capture_output=True, text=True)
+        if head_res.returncode == 0:
+            head_sha = head_res.stdout.strip()
+    except Exception:
+        pass
+
     report = {
         "timestamp_utc": datetime.now(timezone.utc).isoformat(),
+        "commit_sha": head_sha,
         "milestone": "P1 / Issue #33",
         "overall_status": overall_status,
         "passed_criteria": passed_checks,

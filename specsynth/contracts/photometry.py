@@ -92,12 +92,12 @@ class SyntheticObservationContract:
         # Synchronize typed provenance
         if self.source_provenance is not None:
             if isinstance(self.source_provenance, dict):
-                self.source_provenance = SourceProvenance(**self.source_provenance)
+                self.source_provenance = SourceProvenance.from_dict(self.source_provenance)
             self.data_mode = self.source_provenance.data_mode.value
             self.provenance["source_provenance"] = self.source_provenance.to_dict()
         elif "source_provenance" in self.provenance and isinstance(self.provenance["source_provenance"], dict):
             try:
-                self.source_provenance = SourceProvenance(**self.provenance["source_provenance"])
+                self.source_provenance = SourceProvenance.from_dict(self.provenance["source_provenance"])
             except Exception:
                 pass
 

@@ -28,6 +28,15 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const REPO_ROOT = path.resolve(__dirname, '..');
 
+export const TRUSTED_MANIFEST_REGISTRY = {
+  tng100_subhalo_real: path.resolve(REPO_ROOT, 'sample_models/3d/tng100_subhalo_real_manifest.json'),
+  tng100_subhalo_424601: path.resolve(REPO_ROOT, 'sample_models/3d/tng100_subhalo_real_manifest.json'),
+  tng_424601: path.resolve(REPO_ROOT, 'sample_models/3d/tng100_subhalo_real_manifest.json'),
+  '424601': path.resolve(REPO_ROOT, 'sample_models/3d/tng100_subhalo_real_manifest.json'),
+  tng100_subhalo_424601_sublink: path.resolve(REPO_ROOT, 'sample_models/evolution/tng100_subhalo_424601_sublink_manifest.json'),
+  tng100_subhalo_424601_sublink_tree: path.resolve(REPO_ROOT, 'sample_models/evolution/tng100_subhalo_424601_sublink_manifest.json'),
+};
+
 /**
  * Compute cryptographic SHA-256 digest from actual file bytes on disk.
  */
@@ -38,21 +47,109 @@ export function computeFileSha256(filePath) {
 }
 
 /**
- * Operatively verify an asset file against an authoritative on-disk manifest.
- * Enforces Rule 1 (verification is an operation) and Rule 2 (fail-closed).
+ * WP1: Resolve a manifest strictly from TRUSTED_MANIFEST_REGISTRY.
+ * Co-located manifest discovery is disabled; unregistered manifests are rejected.
  */
-export function verifySimulationAsset(filePath, manifestPath) {
+export function resolveTrustedManifest(filePath, manifestPath, registryOverride = null) {
+  const registry = registryOverride || TRUSTED_MANIFEST_REGISTRY;
+  const trustedPaths = new Set(Object.values(registry).map((p) => path.resolve(p)));
+
+  if (manifestPath) {
+    const resolved = path.resolve(manifestPath);
+    if (!fs.existsSync(resolved)) {
+      return { manifestPath: null, error: `Trusted manifest not found on disk: ${manifestPath}` };
+    }
+    if (!trustedPaths.has(resolved)) {
+      return {
+        manifestPath: null,
+        error: `Untrusted manifest rejected: '${manifestPath}' is not registered in TRUSTED_MANIFEST_REGISTRY.`,
+      };
+    }
+    return { manifestPath: resolved, error: null };
+  }
+
+  const stem = path.basename(filePath, path.extname(filePath)).toLowerCase();
+  for (const [key, mPath] of Object.entries(registry)) {
+    if (key === stem || (key.length >= 6 && stem.includes(key))) {
+      const resolved = path.resolve(mPath);
+      if (fs.existsSync(resolved)) {
+        return { manifestPath: resolved, error: null };
+      }
+      return { manifestPath: null, error: `Registered manifest '${mPath}' missing on disk.` };
+    }
+  }
+  return {
+    manifestPath: null,
+    error: `Untrusted asset: no manifest registered in TRUSTED_MANIFEST_REGISTRY for '${filePath}'.`,
+  };
+}
+
+/**
+ * Operatively verify an asset file against a registered trusted manifest.
+ * Enforces identical rules to Python verify_simulation_asset:
+ *   - WP1: Manifest must be registered in TRUSTED_MANIFEST_REGISTRY
+ *   - WP2 / Rule 1: Actual disk bytes hashed with SHA-256
+ *   - WP3: Required identity fields (simulation.name, snapshot, subhalo_id) must be present (no defaults)
+ *   - Source metadata cross-validation: JSON / HDF5 metadata must match manifest identity
+ */
+export function verifySimulationAsset(filePath, manifestPath, registryOverride = null) {
   if (!filePath || !fs.existsSync(filePath)) {
     return { verified: false, status: 'invalid', error: `Simulation asset not found on disk: ${filePath}` };
   }
-  if (!manifestPath || !fs.existsSync(manifestPath)) {
-    return { verified: false, status: 'invalid', error: `Authoritative manifest not found: ${manifestPath}` };
+
+  const { manifestPath: resolvedManifestPath, error: resolveErr } = resolveTrustedManifest(
+    filePath,
+    manifestPath,
+    registryOverride
+  );
+  if (!resolvedManifestPath) {
+    return { verified: false, status: 'invalid', error: resolveErr };
   }
+
   try {
-    const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+    const manifest = JSON.parse(fs.readFileSync(resolvedManifestPath, 'utf8'));
+
+    // WP3: Validate required identity fields (never supply defaults)
+    const sim = manifest.simulation;
+    if (!sim || typeof sim !== 'object') {
+      return {
+        verified: false,
+        status: 'invalid',
+        error: `Trusted manifest '${path.basename(resolvedManifestPath)}' missing required 'simulation' metadata block.`,
+        manifest,
+      };
+    }
+    const simName = sim.name;
+    if (!simName || typeof simName !== 'string' || !simName.trim() || simName.trim().toLowerCase() === 'unknown') {
+      return {
+        verified: false,
+        status: 'invalid',
+        error: `Trusted manifest '${path.basename(resolvedManifestPath)}' missing required 'simulation.name' identity field.`,
+        manifest,
+      };
+    }
+    const snap = sim.snapshot;
+    if (snap === null || snap === undefined || (typeof snap === 'string' && !snap.trim())) {
+      return {
+        verified: false,
+        status: 'invalid',
+        error: `Trusted manifest '${path.basename(resolvedManifestPath)}' missing required 'simulation.snapshot' identity field.`,
+        manifest,
+      };
+    }
+    const subhaloId = sim.subhalo_id;
+    if (subhaloId === null || subhaloId === undefined || (typeof subhaloId === 'string' && !subhaloId.trim())) {
+      return {
+        verified: false,
+        status: 'invalid',
+        error: `Trusted manifest '${path.basename(resolvedManifestPath)}' missing required 'simulation.subhalo_id' identity field.`,
+        manifest,
+      };
+    }
+
     const actualSha = computeFileSha256(filePath);
     const checksums = manifest.checksums || {};
-    const expectedSha = checksums.hdf5_sha256 || checksums.tree_json_sha256 || checksums.sha256;
+    const expectedSha = checksums.hdf5_sha256 || checksums.tree_json_sha256 || checksums.webgl_json_sha256 || checksums.sha256;
     if (!expectedSha || actualSha.toLowerCase() !== expectedSha.toLowerCase()) {
       return {
         verified: false,
@@ -63,12 +160,80 @@ export function verifySimulationAsset(filePath, manifestPath) {
         manifest,
       };
     }
+
+    // Cross-validate source metadata
+    if (filePath.endsWith('.hdf5') || filePath.endsWith('.h5')) {
+      const fd = fs.openSync(filePath, 'r');
+      try {
+        const magic = Buffer.alloc(8);
+        fs.readSync(fd, magic, 0, 8, 0);
+        const hdf5Magic = Buffer.from([0x89, 0x48, 0x44, 0x46, 0x0d, 0x0a, 0x1a, 0x0a]);
+        if (!magic.equals(hdf5Magic)) {
+          return {
+            verified: false,
+            status: 'invalid',
+            error: `HDF5 inspection error: invalid HDF5 magic header in ${filePath}`,
+            manifest,
+          };
+        }
+      } finally {
+        fs.closeSync(fd);
+      }
+      // Cross-check companion webgl_json metadata if linked
+      const webglRel = manifest.linked_files?.webgl_json;
+      if (webglRel) {
+        const webglPath = path.resolve(REPO_ROOT, webglRel);
+        if (fs.existsSync(webglPath)) {
+          const webglData = JSON.parse(fs.readFileSync(webglPath, 'utf8'));
+          if (webglData?.provenance?.subhalo_id !== undefined && Number(webglData.provenance.subhalo_id) !== Number(subhaloId)) {
+            return {
+              verified: false,
+              status: 'invalid',
+              error: `Source metadata mismatch: webgl_json subhalo_id ${webglData.provenance.subhalo_id} != manifest ${subhaloId}`,
+              manifest,
+            };
+          }
+        }
+      }
+    } else if (filePath.endsWith('.json')) {
+      const jdata = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+      if (jdata && typeof jdata === 'object') {
+        if (typeof jdata.simulation === 'string' && jdata.simulation.trim() !== simName.trim()) {
+          return {
+            verified: false,
+            status: 'invalid',
+            error: `Source metadata mismatch: JSON simulation '${jdata.simulation}' != manifest '${simName}'`,
+            manifest,
+          };
+        }
+        if (jdata.subhalo_id !== undefined && jdata.subhalo_id !== null && Number(jdata.subhalo_id) !== Number(subhaloId)) {
+          return {
+            verified: false,
+            status: 'invalid',
+            error: `Source metadata mismatch: JSON subhalo_id ${jdata.subhalo_id} != manifest ${subhaloId}`,
+            manifest,
+          };
+        }
+        if (Array.isArray(jdata.main_branch) && jdata.main_branch.length > 0 && jdata.main_branch[0].snap_num !== undefined) {
+          if (Number(jdata.main_branch[0].snap_num) !== Number(snap)) {
+            return {
+              verified: false,
+              status: 'invalid',
+              error: `Source metadata mismatch: JSON main_branch[0].snap_num ${jdata.main_branch[0].snap_num} != manifest ${snap}`,
+              manifest,
+            };
+          }
+        }
+      }
+    }
+
     return {
       verified: true,
       status: 'verified',
       actualSha,
       expectedSha,
       manifest,
+      simulation: sim,
     };
   } catch (err) {
     return { verified: false, status: 'invalid', error: err.message };

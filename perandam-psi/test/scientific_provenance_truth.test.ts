@@ -14,10 +14,13 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import path from 'node:path';
 import fs from 'node:fs';
+
+const cryptoHash = (buf: Buffer) => crypto.createHash('sha256').update(buf).digest('hex');
 import { fileURLToPath } from 'node:url';
-import { CANONICAL_MCP_TOOLS, verifySimulationAsset, computeFileSha256 } from '../mcp_server.mjs';
+import { CANONICAL_MCP_TOOLS, verifySimulationAsset, computeFileSha256, TRUSTED_MANIFEST_REGISTRY } from '../mcp_server.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -99,6 +102,52 @@ test('Node MCP: verifySimulationAsset Operatively Rejects Missing, Tampered, and
     assert.match(vTampered.error, /checksum mismatch/i);
   } finally {
     if (fs.existsSync(tmpTampered)) fs.unlinkSync(tmpTampered);
+  }
+
+  // Negative 4 (WP1): Unregistered / co-located arbitrary manifest rejected
+  const tmpAsset = path.resolve(__dirname, 'tmp_custom_sim.hdf5');
+  const tmpColocated = path.resolve(__dirname, 'tmp_custom_sim_manifest.json');
+  const tmpBytes = Buffer.from('arbitrary_bytes_123');
+  const tmpSha = cryptoHash(tmpBytes);
+  fs.writeFileSync(tmpAsset, tmpBytes);
+  fs.writeFileSync(tmpColocated, JSON.stringify({
+    simulation: { name: 'IllustrisTNG-100-1', snapshot: 99, subhalo_id: 424601 },
+    checksums: { hdf5_sha256: tmpSha },
+  }));
+  try {
+    const vColoc = verifySimulationAsset(tmpAsset);
+    assert.equal(vColoc.verified, false);
+    assert.equal(vColoc.status, 'invalid');
+    assert.match(vColoc.error, /TRUSTED_MANIFEST_REGISTRY/i);
+
+    const vUnreg = verifySimulationAsset(tmpAsset, tmpColocated);
+    assert.equal(vUnreg.verified, false);
+    assert.equal(vUnreg.status, 'invalid');
+    assert.match(vUnreg.error, /Untrusted manifest rejected/i);
+  } finally {
+    if (fs.existsSync(tmpAsset)) fs.unlinkSync(tmpAsset);
+    if (fs.existsSync(tmpColocated)) fs.unlinkSync(tmpColocated);
+  }
+
+  // Negative 5 (WP3): Missing required identity fields rejected even when registered
+  const tmpJsonAsset = path.resolve(__dirname, 'tmp_missing_id_asset.json');
+  const tmpJsonManifest = path.resolve(__dirname, 'tmp_missing_id_manifest.json');
+  const jsonPayload = JSON.stringify({ simulation: 'IllustrisTNG-100-1', subhalo_id: 424601 });
+  fs.writeFileSync(tmpJsonAsset, jsonPayload);
+  const jsonSha = cryptoHash(Buffer.from(jsonPayload));
+  fs.writeFileSync(tmpJsonManifest, JSON.stringify({
+    simulation: { name: 'IllustrisTNG-100-1', snapshot: 99 }, // missing subhalo_id
+    checksums: { sha256: jsonSha },
+  }));
+  try {
+    const overrideReg = { ...TRUSTED_MANIFEST_REGISTRY, tmp_missing_id: tmpJsonManifest };
+    const vMissingId = verifySimulationAsset(tmpJsonAsset, tmpJsonManifest, overrideReg);
+    assert.equal(vMissingId.verified, false);
+    assert.equal(vMissingId.status, 'invalid');
+    assert.match(vMissingId.error, /simulation\.subhalo_id/i);
+  } finally {
+    if (fs.existsSync(tmpJsonAsset)) fs.unlinkSync(tmpJsonAsset);
+    if (fs.existsSync(tmpJsonManifest)) fs.unlinkSync(tmpJsonManifest);
   }
 });
 

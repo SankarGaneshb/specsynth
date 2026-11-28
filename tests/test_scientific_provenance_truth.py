@@ -149,9 +149,9 @@ def test_tampered_checksum_fails_verification():
 
 
 def test_rule_1_source_provenance_cannot_be_self_certified():
-    """Rule 1: SourceProvenance cannot be constructed with status=VERIFIED without on-disk manifest proof."""
+    """Rule 1 / WP2: SourceProvenance cannot be constructed with status=VERIFIED via public constructor, even with matching digest and manifest."""
     # Attempting to self-certify with verification_status='verified' without manifest_path
-    with pytest.raises(ValueError, match="Rule 1 Violation.*manifest"):
+    with pytest.raises(ValueError, match="Rule 1 Violation"):
         SourceProvenance(
             data_mode=DataMode.SIMULATION_DERIVED,
             source_name="IllustrisTNG-100-1",
@@ -160,16 +160,99 @@ def test_rule_1_source_provenance_cannot_be_self_certified():
             content_sha256=EXPECTED_TNG_SHA256,
         )
 
-    # Attempting to self-certify with a nonexistent manifest path
-    with pytest.raises(ValueError, match="Rule 1 Violation.*manifest"):
+    # Attempting to self-certify WITH a valid on-disk manifest_path AND matching content_sha256
+    # MUST STILL FAIL because public constructor cannot bypass operative byte verification
+    with pytest.raises(ValueError, match="Rule 1 Violation.*from_verified_asset"):
         SourceProvenance(
             data_mode=DataMode.SIMULATION_DERIVED,
             source_name="IllustrisTNG-100-1",
             source_id=424601,
             verification_status=VerificationStatus.VERIFIED,
             content_sha256=EXPECTED_TNG_SHA256,
-            manifest_path="nonexistent_manifest.json",
+            manifest_path=TNG_REAL_MANIFEST,
         )
+
+
+def test_wp1_untrusted_and_colocated_manifests_rejected(tmp_path):
+    """WP1: Unregistered manifests and co-located arbitrary manifests must be rejected."""
+    import json
+    import hashlib
+
+    fake_asset = tmp_path / "custom_sim.hdf5"
+    fake_bytes = b"not_a_real_tng_cutout_file"
+    fake_asset.write_bytes(fake_bytes)
+    fake_sha = hashlib.sha256(fake_bytes).hexdigest()
+
+    # Co-located manifest next to arbitrary asset (even with valid SHA-256 and identity)
+    colocated_manifest = tmp_path / "custom_sim_manifest.json"
+    colocated_manifest.write_text(
+        json.dumps({
+            "simulation": {"name": "IllustrisTNG-100-1", "snapshot": 99, "subhalo_id": 424601},
+            "checksums": {"hdf5_sha256": fake_sha},
+        }),
+        encoding="utf-8",
+    )
+
+    # 1. Calling verify_simulation_asset without explicit manifest must NOT use co-located manifest
+    status1, msg1, _ = verify_simulation_asset(str(fake_asset))
+    assert status1 == VerificationStatus.INVALID
+    assert "TRUSTED_MANIFEST_REGISTRY" in msg1
+
+    # 2. Calling verify_simulation_asset WITH explicit unregistered manifest must reject it
+    status2, msg2, _ = verify_simulation_asset(str(fake_asset), str(colocated_manifest))
+    assert status2 == VerificationStatus.INVALID
+    assert "Untrusted manifest rejected" in msg2
+
+
+def test_wp3_missing_identity_fields_rejected(tmp_path, monkeypatch):
+    """WP3: Manifest missing simulation.name, snapshot, or subhalo_id must fail verification (no defaults)."""
+    import json
+    import hashlib
+    import specsynth.contracts.data_mode as dm
+
+    asset = tmp_path / "tng_test_asset.json"
+    payload = {"simulation": "IllustrisTNG-100-1", "subhalo_id": 424601, "main_branch": [{"snap_num": 99}]}
+    raw = json.dumps(payload).encode("utf-8")
+    asset.write_bytes(raw)
+    sha = hashlib.sha256(raw).hexdigest()
+
+    for missing_field in ("name", "snapshot", "subhalo_id"):
+        sim_block = {"name": "IllustrisTNG-100-1", "snapshot": 99, "subhalo_id": 424601}
+        del sim_block[missing_field]
+        m_path = tmp_path / f"missing_{missing_field}_manifest.json"
+        m_path.write_text(
+            json.dumps({"simulation": sim_block, "checksums": {"sha256": sha}}),
+            encoding="utf-8",
+        )
+        monkeypatch.setitem(dm.TRUSTED_MANIFEST_REGISTRY, f"missing_{missing_field}", m_path)
+        status, msg, _ = verify_simulation_asset(str(asset), str(m_path))
+        assert status == VerificationStatus.INVALID
+        assert f"simulation.{missing_field}" in msg
+
+
+def test_source_metadata_mismatch_rejected(tmp_path, monkeypatch):
+    """Source metadata cross-check: Manifest claiming different subhalo_id than source JSON must fail."""
+    import json
+    import hashlib
+    import specsynth.contracts.data_mode as dm
+
+    asset = tmp_path / "mismatched_sublink.json"
+    raw = json.dumps({"simulation": "IllustrisTNG-100-1", "subhalo_id": 111111}).encode("utf-8")
+    asset.write_bytes(raw)
+    sha = hashlib.sha256(raw).hexdigest()
+
+    m_path = tmp_path / "mismatch_manifest.json"
+    m_path.write_text(
+        json.dumps({
+            "simulation": {"name": "IllustrisTNG-100-1", "snapshot": 99, "subhalo_id": 424601},
+            "checksums": {"sha256": sha},
+        }),
+        encoding="utf-8",
+    )
+    monkeypatch.setitem(dm.TRUSTED_MANIFEST_REGISTRY, "mismatch_test", m_path)
+    status, msg, _ = verify_simulation_asset(str(asset), str(m_path))
+    assert status == VerificationStatus.INVALID
+    assert "Source metadata mismatch" in msg
 
 
 def test_rule_1_operative_factory_verification():
@@ -263,18 +346,14 @@ def test_non_promotion_invariants_fail_closed():
 # ==============================================================================
 
 def test_typed_source_and_execution_provenance_roundtrip():
-    """Verify typed dataclass serialization, property evaluation, and field fidelity."""
-    src = SourceProvenance(
-        data_mode=DataMode.SIMULATION_DERIVED,
-        source_name="IllustrisTNG-100-1",
-        source_id="424601",
-        snapshot=99,
-        redshift=0.0,
-        cosmology={"h0": 67.74, "om0": 0.3089},
-        verification_status=VerificationStatus.VERIFIED,
-        content_sha256=EXPECTED_TNG_SHA256,
-        expected_sha256=EXPECTED_TNG_SHA256,
+    """Verify typed dataclass serialization, property evaluation, and field fidelity via operative factory."""
+    if not os.path.exists(TNG_REAL_CUTOUT):
+        pytest.skip(f"TNG cutout asset not found at {TNG_REAL_CUTOUT}")
+
+    src = SourceProvenance.from_verified_asset(
+        file_path=TNG_REAL_CUTOUT,
         manifest_path=TNG_REAL_MANIFEST,
+        data_mode=DataMode.SIMULATION_DERIVED,
     )
     assert src.is_verified is True
     assert src.verification_state == "VERIFIED_AGAINST_MANIFEST"

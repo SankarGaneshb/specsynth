@@ -8,6 +8,7 @@ Enforces P0 Scope and Architecture Freeze (Issue #14).
 from __future__ import annotations
 
 from specsynth.contracts.data_mode import (
+    TRUSTED_MANIFEST_REGISTRY,
     DataMode,
     ExecutionMode,
     ExecutionProvenance,
@@ -16,6 +17,7 @@ from specsynth.contracts.data_mode import (
     classify_source_data_mode,
     compute_file_sha256,
     propagate_mode,
+    resolve_trusted_manifest,
     validate_source_provenance_evidence,
     verify_simulation_asset,
     verify_simulation_cutout_manifest,
@@ -56,6 +58,8 @@ __all__ = [
     "VerificationStatus",
     "SourceProvenance",
     "ExecutionProvenance",
+    "TRUSTED_MANIFEST_REGISTRY",
+    "resolve_trusted_manifest",
     "propagate_mode",
     "classify_source_data_mode",
     "validate_source_provenance_evidence",
