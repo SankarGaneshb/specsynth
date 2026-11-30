@@ -224,3 +224,19 @@ This document is a project-management and evidence-governance instrument. Its qu
 ### Review limitations
 
 This assessment inspected only the source files and issue records listed above. It did not inspect every contract, adapter, API route, export path, workflow or consumer; did not execute tests or CI; and does not establish scientific validity. Treat this as a focused delta review, not a complete certification.
+
+
+## 13. Issue #33 work-package governance — 2026-11-30
+
+Issue #33 is now the concise parent governance issue. The detailed implementation scope is split into the following open P1/MUST work packages:
+
+- [#36 — Immutable authenticated manifest trust root](https://github.com/SankarGaneshb/specsynth/issues/36)
+- [#37 — Fail-closed Python/Node source-asset verification](https://github.com/SankarGaneshb/specsynth/issues/37)
+- [#38 — Provenance semantics and identity claims](https://github.com/SankarGaneshb/specsynth/issues/38)
+- [#39 — Evidence-only PerandamΨ provenance and execution display](https://github.com/SankarGaneshb/specsynth/issues/39)
+- [#40 — API/MCP/UI/export provenance parity](https://github.com/SankarGaneshb/specsynth/issues/40)
+- [#35 — Canonical Scientific Result Contract and evidence model](https://github.com/SankarGaneshb/specsynth/issues/35)
+
+**Coordination rule:** #35 defines the canonical result-level semantics; #36 establishes trust authority; #37 and #38 implement source verification and non-promoting semantics; #39 applies truthful semantics in the integrated PerandamΨ UI; #40 validates end-to-end parity. #33 coordinates the overall objective and independent acceptance. Child issues are not considered complete merely because the parent is updated.
+
+No delivery or scientific-validation status is advanced by issue reorganisation. All gates remain evidence-based.
