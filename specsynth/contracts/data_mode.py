@@ -14,13 +14,16 @@ Enforces non-promotion, authentic manifest checking, and truth-in-labeling invar
 
 from __future__ import annotations
 
-from dataclasses import InitVar, asdict, dataclass, field
+from collections.abc import Mapping
+from dataclasses import InitVar, asdict, dataclass, field, fields
 from datetime import datetime, timezone
 from enum import Enum
 import hashlib
+import hmac
 import json
 import os
 from pathlib import Path
+import secrets
 from types import MappingProxyType
 from typing import Any, Optional, Union
 
@@ -308,87 +311,187 @@ def resolve_source_identity(
         conflict_details="; ".join(conflicts) if conflicts else None,
     )
 
-# Private module-level token; only from_verified_asset() may mint verified SourceProvenance.
-_OPERATIVE_VERIFICATION_TOKEN = object()
+def _freeze_mapping(val: Optional[Mapping[str, Any]]) -> Optional[MappingProxyType]:
+    if val is None:
+        return None
+    if isinstance(val, MappingProxyType):
+        return val
+    return MappingProxyType(dict(val))
 
 
-@dataclass
+def _unfreeze_value(val: Any) -> Any:
+    if isinstance(val, MappingProxyType):
+        return {k: _unfreeze_value(v) for k, v in val.items()}
+    if isinstance(val, dict):
+        return {k: _unfreeze_value(v) for k, v in val.items()}
+    if isinstance(val, tuple):
+        return [_unfreeze_value(v) for v in val]
+    return val
+
+
+def _build_verified_provenance_authority():
+    """
+    Closure-scoped operative attestation authority (F-01).
+    Neither the CSPRNG secret nor the signing function is exposed at module scope.
+    """
+    _secret = secrets.token_bytes(32)
+
+    def _sign(asset_path: str, manifest_path: str, content_sha256: str) -> str:
+        msg = (
+            f"{os.path.abspath(asset_path)}|"
+            f"{os.path.abspath(manifest_path)}|"
+            f"{content_sha256.lower()}"
+        ).encode("utf-8")
+        return hmac.new(_secret, msg, hashlib.sha256).hexdigest()
+
+    def _verify_tag(asset_path: Optional[str], manifest_path: Optional[str], content_sha256: Optional[str], tag: Optional[str]) -> bool:
+        if not asset_path or not manifest_path or not content_sha256 or not tag:
+            return False
+        return hmac.compare_digest(_sign(asset_path, manifest_path, content_sha256), str(tag))
+
+    def _construct_verified(
+        cls,
+        file_path: str,
+        manifest_path: Optional[str] = None,
+        data_mode: DataMode = DataMode.SIMULATION_DERIVED,
+        parent_provenance: Optional[dict[str, Any]] = None,
+    ) -> SourceProvenance:
+        status, msg, manifest = verify_simulation_asset(file_path, manifest_path)
+        if status != VerificationStatus.VERIFIED:
+            raise ValueError(f"Operational verification failed for '{file_path}': {msg}")
+
+        sim_info = manifest["simulation"]
+        actual_sha = compute_file_sha256(file_path)
+        checksums = manifest.get("checksums", {})
+        m_path_str = str(manifest.get("_manifest_path") or manifest_path or "")
+        tag = _sign(file_path, m_path_str, actual_sha)
+
+        return cls(
+            data_mode=data_mode,
+            source_name=sim_info["name"],
+            source_id=sim_info["subhalo_id"],
+            snapshot=sim_info["snapshot"],
+            redshift=manifest.get("redshift"),
+            cosmology=sim_info.get("cosmology") or manifest.get("cosmology"),
+            checksums=checksums,
+            verification_status=VerificationStatus.VERIFIED,
+            content_sha256=actual_sha,
+            expected_sha256=checksums.get("hdf5_sha256") or checksums.get("tree_json_sha256") or actual_sha,
+            manifest_path=m_path_str,
+            asset_path=os.path.abspath(file_path),
+            parent_provenance=parent_provenance,
+            _attestation_tag=tag,
+        )
+
+    return _construct_verified, _verify_tag
+
+
+_construct_verified_provenance, _verify_operative_attestation = _build_verified_provenance_authority()
+
+
+@dataclass(frozen=True)
 class SourceProvenance:
     """
-    Structured, versioned specification of data origin and physical provenance.
-    Guarantees evidence-based verification and disallows manufactured metadata.
+    Immutable, structured specification of data origin and physical provenance (F-01).
+    Guarantees evidence-based verification and disallows manufactured or post-hoc mutated metadata.
 
     Enforces Rule 1: Verification must be an operation, not a field.
     A caller cannot self-certify authenticity by passing verification_status='verified'
-    to the public constructor. Verified status is constructible ONLY via
-    SourceProvenance.from_verified_asset().
+    to the public constructor or mutating fields after construction. Verified status is
+    constructible ONLY via SourceProvenance.from_verified_asset().
     """
     data_mode: DataMode
     source_name: str
     source_id: Optional[Union[str, int]] = None
     snapshot: Optional[Union[str, int]] = None
     redshift: Optional[float] = None
-    cosmology: Optional[dict[str, float]] = None
-    checksums: dict[str, str] = field(default_factory=dict)
+    cosmology: Optional[Mapping[str, float]] = None
+    checksums: Mapping[str, str] = field(default_factory=lambda: MappingProxyType({}))
     verification_status: VerificationStatus = VerificationStatus.UNKNOWN
     verification_state: str = "DECLARED_UNVERIFIED"
     content_sha256: Optional[str] = None
     expected_sha256: Optional[str] = None
     manifest_path: Optional[str] = None
-    parent_provenance: Optional[dict[str, Any]] = None
+    asset_path: Optional[str] = None
+    parent_provenance: Optional[Mapping[str, Any]] = None
     source_identity: Optional[SourceIdentityRecord] = None
     scientific_validation: ScientificValidationStatus = ScientificValidationStatus.NOT_ASSESSED
     version: str = "1.0.0"
-    _verification_token: InitVar[Any] = None
+    _attestation_tag: InitVar[Optional[str]] = None
+    _attested_operative: bool = field(default=False, init=False, repr=False)
 
-    def __post_init__(self, _verification_token: Any = None) -> None:
+    def __post_init__(self, _attestation_tag: Optional[str] = None) -> None:
         if isinstance(self.data_mode, str):
-            self.data_mode = DataMode.from_str(self.data_mode)
+            object.__setattr__(self, "data_mode", DataMode.from_str(self.data_mode))
         if isinstance(self.verification_status, str):
-            self.verification_status = VerificationStatus.from_str(self.verification_status)
+            object.__setattr__(self, "verification_status", VerificationStatus.from_str(self.verification_status))
         if isinstance(self.scientific_validation, str):
-            self.scientific_validation = ScientificValidationStatus.from_str(self.scientific_validation)
+            object.__setattr__(self, "scientific_validation", ScientificValidationStatus.from_str(self.scientific_validation))
         if isinstance(self.source_identity, dict):
-            self.source_identity = SourceIdentityRecord(**self.source_identity)
+            object.__setattr__(self, "source_identity", SourceIdentityRecord(**self.source_identity))
         if not self.source_name:
             raise ValueError("source_name must not be empty in SourceProvenance")
 
+        # Freeze nested mappings to prevent post-construction mutation
+        object.__setattr__(self, "cosmology", _freeze_mapping(self.cosmology))
+        object.__setattr__(self, "checksums", _freeze_mapping(self.checksums or {}) or MappingProxyType({}))
+        object.__setattr__(self, "parent_provenance", _freeze_mapping(self.parent_provenance))
+
         # Issue #38: Preserve canonical source identity + docs/citations without promoting authenticity
         if self.source_identity is None:
-            self.source_identity = resolve_source_identity(
-                declared_name=self.source_name,
-                snapshot=self.snapshot,
-                subhalo_id=self.source_id,
+            object.__setattr__(
+                self,
+                "source_identity",
+                resolve_source_identity(
+                    declared_name=self.source_name,
+                    snapshot=self.snapshot,
+                    subhalo_id=self.source_id,
+                ),
             )
 
-        # Rule 1 Enforcement: Verification must be an operation, not a field.
-        # Public construction with VERIFIED is unconditionally forbidden — even if
-        # manifest_path and content_sha256 are supplied by the caller.
+        # Rule 1 / F-01 Enforcement: Verified state must be backed by closure-scoped operative HMAC attestation
+        attested = False
         if self.verification_status == VerificationStatus.VERIFIED:
-            if _verification_token is not _OPERATIVE_VERIFICATION_TOKEN:
+            attested = _verify_operative_attestation(
+                self.asset_path,
+                self.manifest_path,
+                self.content_sha256,
+                _attestation_tag,
+            )
+            if not attested:
                 raise ValueError(
                     "Rule 1 Violation: SourceProvenance cannot be directly constructed with "
-                    "verification_status='verified'. A caller-supplied verified field or digest "
-                    "is never sufficient. Use SourceProvenance.from_verified_asset() to verify "
-                    "actual asset bytes on disk against a trusted manifest."
+                    "verification_status='verified'. Verified state requires an unforgeable "
+                    "operative verification attestation from SourceProvenance.from_verified_asset()."
                 )
+        object.__setattr__(self, "_attested_operative", attested)
 
         # Keep verification_state in sync for backward compatibility
         if self.verification_status == VerificationStatus.VERIFIED:
-            self.verification_state = "VERIFIED_AGAINST_MANIFEST"
+            object.__setattr__(self, "verification_state", "VERIFIED_AGAINST_MANIFEST")
         elif self.verification_status == VerificationStatus.INVALID:
-            self.verification_state = "TAMPERED_INVALID"
+            object.__setattr__(self, "verification_state", "TAMPERED_INVALID")
         elif self.verification_status == VerificationStatus.DECLARED:
-            self.verification_state = "DECLARED_UNVERIFIED"
+            object.__setattr__(self, "verification_state", "DECLARED_UNVERIFIED")
         else:
-            self.verification_state = "UNAVAILABLE"
+            object.__setattr__(self, "verification_state", "UNAVAILABLE")
 
     @property
     def is_verified(self) -> bool:
-        return self.verification_status == VerificationStatus.VERIFIED
+        return (
+            self.verification_status == VerificationStatus.VERIFIED
+            and self._attested_operative
+            and bool(self.content_sha256)
+            and bool(self.manifest_path)
+            and bool(self.asset_path)
+        )
 
     def to_dict(self) -> dict[str, Any]:
-        d = asdict(self)
+        d = {
+            f.name: _unfreeze_value(getattr(self, f.name))
+            for f in fields(self)
+            if f.name != "_attested_operative"
+        }
         d["data_mode"] = self.data_mode.value
         d["verification_status"] = self.verification_status.value
         d["scientific_validation"] = self.scientific_validation.value
@@ -403,7 +506,7 @@ class SourceProvenance:
         allowed_fields = {
             "data_mode", "source_name", "source_id", "snapshot", "redshift",
             "cosmology", "checksums", "verification_status", "verification_state",
-            "content_sha256", "expected_sha256", "manifest_path",
+            "content_sha256", "expected_sha256", "manifest_path", "asset_path",
             "parent_provenance", "source_identity", "scientific_validation", "version",
         }
         filtered = {k: v for k, v in data.items() if k in allowed_fields}
@@ -419,36 +522,14 @@ class SourceProvenance:
     ) -> SourceProvenance:
         """
         Operative constructor: Validates actual asset file on disk against a trusted manifest.
-        Enforces Rule 1 (verification is an active operation) and WP1/WP3 (no defaults).
+        Enforces Rule 1 / F-01 (verification is an active operation with unforgeable attestation).
         """
-        status, msg, manifest = verify_simulation_asset(file_path, manifest_path)
-        if status != VerificationStatus.VERIFIED:
-            raise ValueError(f"Operational verification failed for '{file_path}': {msg}")
-
-        sim_info = manifest["simulation"]
-        source_name = sim_info["name"]
-        subhalo_id = sim_info["subhalo_id"]
-        snapshot = sim_info["snapshot"]
-        cosmology = sim_info.get("cosmology") or manifest.get("cosmology")
-
-        actual_sha = compute_file_sha256(file_path)
-        checksums = manifest.get("checksums", {})
-        m_path_str = str(manifest.get("_manifest_path") or manifest_path or "")
-
-        return cls(
+        return _construct_verified_provenance(
+            cls,
+            file_path=file_path,
+            manifest_path=manifest_path,
             data_mode=data_mode,
-            source_name=source_name,
-            source_id=subhalo_id,
-            snapshot=snapshot,
-            redshift=manifest.get("redshift"),
-            cosmology=cosmology,
-            checksums=checksums,
-            verification_status=VerificationStatus.VERIFIED,
-            content_sha256=actual_sha,
-            expected_sha256=checksums.get("hdf5_sha256") or checksums.get("tree_json_sha256") or actual_sha,
-            manifest_path=m_path_str,
             parent_provenance=parent_provenance,
-            _verification_token=_OPERATIVE_VERIFICATION_TOKEN,
         )
 
     @classmethod

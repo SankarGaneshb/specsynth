@@ -172,6 +172,39 @@ def test_rule_1_source_provenance_cannot_be_self_certified():
             manifest_path=TNG_REAL_MANIFEST,
         )
 
+    # F-01: Forged _attestation_tag is rejected
+    with pytest.raises(ValueError, match="Rule 1 Violation"):
+        SourceProvenance(
+            data_mode=DataMode.SIMULATION_DERIVED,
+            source_name="IllustrisTNG-100-1",
+            source_id=424601,
+            verification_status=VerificationStatus.VERIFIED,
+            content_sha256=EXPECTED_TNG_SHA256,
+            manifest_path=TNG_REAL_MANIFEST,
+            asset_path=TNG_REAL_CUTOUT,
+            _attestation_tag="0" * 64,
+        )
+
+    # F-01: No importable module-level token or signing secret
+    import specsynth.contracts.data_mode as dm
+    assert not hasattr(dm, "_OPERATIVE_VERIFICATION_TOKEN")
+    assert not hasattr(dm, "_secret")
+    assert not hasattr(dm, "_sign")
+
+    # F-01: Post-construction mutation cannot self-promote a declared/unverified object to VERIFIED
+    from dataclasses import FrozenInstanceError
+    declared_src = SourceProvenance.declare_unverified(
+        data_mode=DataMode.CACHED_REFERENCE,
+        source_name="IllustrisTNG-100-1",
+        source_id=424601,
+        snapshot=99,
+    )
+    with pytest.raises(FrozenInstanceError):
+        declared_src.verification_status = VerificationStatus.VERIFIED  # type: ignore[misc]
+    with pytest.raises(TypeError):
+        declared_src.checksums["hdf5_sha256"] = EXPECTED_TNG_SHA256  # type: ignore[index]
+    assert declared_src.is_verified is False
+
 
 def test_wp1_untrusted_and_colocated_manifests_rejected(tmp_path):
     """WP1: Unregistered manifests and co-located arbitrary manifests must be rejected."""
