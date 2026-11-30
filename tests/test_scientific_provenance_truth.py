@@ -191,18 +191,30 @@ def test_rule_1_source_provenance_cannot_be_self_certified():
     assert not hasattr(dm, "_secret")
     assert not hasattr(dm, "_sign")
 
-    # F-01: Post-construction mutation cannot self-promote a declared/unverified object to VERIFIED
+    # F-01 / F-01-A: Post-construction mutation (top-level and nested) cannot mutate or self-promote
     from dataclasses import FrozenInstanceError
     declared_src = SourceProvenance.declare_unverified(
         data_mode=DataMode.CACHED_REFERENCE,
         source_name="IllustrisTNG-100-1",
         source_id=424601,
         snapshot=99,
+        parent_provenance={
+            "details": {"review_status": "pending"},
+            "tags": ["unverified", "cutout"],
+            "flags": {"initial"},
+        },
     )
     with pytest.raises(FrozenInstanceError):
         declared_src.verification_status = VerificationStatus.VERIFIED  # type: ignore[misc]
     with pytest.raises(TypeError):
         declared_src.checksums["hdf5_sha256"] = EXPECTED_TNG_SHA256  # type: ignore[index]
+    with pytest.raises(TypeError):
+        declared_src.parent_provenance["details"]["review_status"] = "changed"  # type: ignore[index]
+    with pytest.raises(AttributeError):
+        declared_src.parent_provenance["tags"].append("mutated")  # type: ignore[attr-defined]
+    with pytest.raises(AttributeError):
+        declared_src.parent_provenance["flags"].add("mutated")  # type: ignore[attr-defined]
+    assert declared_src.parent_provenance["details"]["review_status"] == "pending"
     assert declared_src.is_verified is False
 
 

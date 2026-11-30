@@ -311,12 +311,23 @@ def resolve_source_identity(
         conflict_details="; ".join(conflicts) if conflicts else None,
     )
 
+def _freeze_value(val: Any) -> Any:
+    """Recursively freeze mutable containers (dict -> MappingProxyType, list -> tuple, set -> frozenset)."""
+    if isinstance(val, MappingProxyType):
+        return MappingProxyType({k: _freeze_value(v) for k, v in val.items()})
+    if isinstance(val, Mapping):
+        return MappingProxyType({k: _freeze_value(v) for k, v in val.items()})
+    if isinstance(val, (list, tuple)):
+        return tuple(_freeze_value(v) for v in val)
+    if isinstance(val, (set, frozenset)):
+        return frozenset(_freeze_value(v) for v in val)
+    return val
+
+
 def _freeze_mapping(val: Optional[Mapping[str, Any]]) -> Optional[MappingProxyType]:
     if val is None:
         return None
-    if isinstance(val, MappingProxyType):
-        return val
-    return MappingProxyType(dict(val))
+    return _freeze_value(dict(val))
 
 
 def _unfreeze_value(val: Any) -> Any:
@@ -324,7 +335,9 @@ def _unfreeze_value(val: Any) -> Any:
         return {k: _unfreeze_value(v) for k, v in val.items()}
     if isinstance(val, dict):
         return {k: _unfreeze_value(v) for k, v in val.items()}
-    if isinstance(val, tuple):
+    if isinstance(val, (tuple, list)):
+        return [_unfreeze_value(v) for v in val]
+    if isinstance(val, (frozenset, set)):
         return [_unfreeze_value(v) for v in val]
     return val
 
@@ -332,7 +345,11 @@ def _unfreeze_value(val: Any) -> Any:
 def _build_verified_provenance_authority():
     """
     Closure-scoped operative attestation authority (F-01).
-    Neither the CSPRNG secret nor the signing function is exposed at module scope.
+
+    Threat Model (F-01-B):
+      - Defends against ordinary callers using the public API and accidental post-construction mutation.
+      - Does NOT provide isolation against arbitrary code execution or hostile process-level attackers
+        inside the trusted Python process (e.g., object.__setattr__ or private symbol inspection).
     """
     _secret = secrets.token_bytes(32)
 
@@ -397,8 +414,12 @@ class SourceProvenance:
 
     Enforces Rule 1: Verification must be an operation, not a field.
     A caller cannot self-certify authenticity by passing verification_status='verified'
-    to the public constructor or mutating fields after construction. Verified status is
-    constructible ONLY via SourceProvenance.from_verified_asset().
+    to the public constructor or mutating fields (including nested mappings/lists/sets)
+    after construction. Verified status is constructible ONLY via SourceProvenance.from_verified_asset().
+
+    Threat Model:
+      - Protects against ordinary callers using the public API and accidental mutation.
+      - Does not guarantee protection against arbitrary code execution inside the same trusted Python process.
     """
     data_mode: DataMode
     source_name: str
