@@ -312,16 +312,29 @@ def resolve_source_identity(
     )
 
 def _freeze_value(val: Any) -> Any:
-    """Recursively freeze mutable containers (dict -> MappingProxyType, list -> tuple, set -> frozenset)."""
-    if isinstance(val, MappingProxyType):
-        return MappingProxyType({k: _freeze_value(v) for k, v in val.items()})
+    """
+    Recursively freeze supported provenance metadata to immutable, JSON-compatible values.
+    Rejects unsupported mutable or arbitrary Python objects (e.g., bytearray, custom objects)
+    with TypeError so provenance metadata cannot harbor hidden mutable state.
+    """
+    if val is None or isinstance(val, (bool, int, float, str)):
+        return val
     if isinstance(val, Mapping):
-        return MappingProxyType({k: _freeze_value(v) for k, v in val.items()})
+        frozen_items: dict[str, Any] = {}
+        for k, v in val.items():
+            if not isinstance(k, str):
+                raise TypeError(f"Provenance metadata mapping keys must be str, got {type(k).__name__}")
+            frozen_items[k] = _freeze_value(v)
+        return MappingProxyType(frozen_items)
     if isinstance(val, (list, tuple)):
         return tuple(_freeze_value(v) for v in val)
     if isinstance(val, (set, frozenset)):
         return frozenset(_freeze_value(v) for v in val)
-    return val
+    raise TypeError(
+        f"Unsupported provenance metadata value type '{type(val).__name__}'. "
+        "Only JSON-compatible primitives (str, int, float, bool, None) and "
+        "dict/list/tuple/set/frozenset containers are permitted."
+    )
 
 
 def _freeze_mapping(val: Optional[Mapping[str, Any]]) -> Optional[MappingProxyType]:

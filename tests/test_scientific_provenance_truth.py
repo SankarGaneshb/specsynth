@@ -191,19 +191,27 @@ def test_rule_1_source_provenance_cannot_be_self_certified():
     assert not hasattr(dm, "_secret")
     assert not hasattr(dm, "_sign")
 
-    # F-01 / F-01-A: Post-construction mutation (top-level and nested) cannot mutate or self-promote
+    # F-01 / F-01-A: Post-construction mutation (top-level, nested, and caller-owned) cannot mutate
     from dataclasses import FrozenInstanceError
+    caller_tags = ["unverified", "cutout"]
+    caller_parent = {
+        "details": {"review_status": "pending"},
+        "tags": caller_tags,
+        "flags": {"initial"},
+    }
     declared_src = SourceProvenance.declare_unverified(
         data_mode=DataMode.CACHED_REFERENCE,
         source_name="IllustrisTNG-100-1",
         source_id=424601,
         snapshot=99,
-        parent_provenance={
-            "details": {"review_status": "pending"},
-            "tags": ["unverified", "cutout"],
-            "flags": {"initial"},
-        },
+        parent_provenance=caller_parent,
     )
+    # Mutating original caller-owned nested objects after construction does not affect SourceProvenance
+    caller_parent["details"]["review_status"] = "mutated_by_caller"
+    caller_tags.append("mutated_by_caller")
+    assert declared_src.parent_provenance["details"]["review_status"] == "pending"
+    assert declared_src.parent_provenance["tags"] == ("unverified", "cutout")
+
     with pytest.raises(FrozenInstanceError):
         declared_src.verification_status = VerificationStatus.VERIFIED  # type: ignore[misc]
     with pytest.raises(TypeError):
@@ -216,6 +224,14 @@ def test_rule_1_source_provenance_cannot_be_self_certified():
         declared_src.parent_provenance["flags"].add("mutated")  # type: ignore[attr-defined]
     assert declared_src.parent_provenance["details"]["review_status"] == "pending"
     assert declared_src.is_verified is False
+
+    # F-01-A: Unsupported mutable values (e.g. bytearray) are rejected at construction
+    with pytest.raises(TypeError, match="Unsupported provenance metadata value type"):
+        SourceProvenance.declare_unverified(
+            data_mode=DataMode.CACHED_REFERENCE,
+            source_name="IllustrisTNG-100-1",
+            parent_provenance={"metadata": {"payload": bytearray(b"original")}},
+        )
 
 
 def test_wp1_untrusted_and_colocated_manifests_rejected(tmp_path):
