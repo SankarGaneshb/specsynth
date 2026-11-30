@@ -208,6 +208,7 @@ def test_wp3_missing_identity_fields_rejected(tmp_path, monkeypatch):
     """WP3: Manifest missing simulation.name, snapshot, or subhalo_id must fail verification (no defaults)."""
     import json
     import hashlib
+    from pathlib import Path
     import specsynth.contracts.data_mode as dm
 
     asset = tmp_path / "tng_test_asset.json"
@@ -220,11 +221,11 @@ def test_wp3_missing_identity_fields_rejected(tmp_path, monkeypatch):
         sim_block = {"name": "IllustrisTNG-100-1", "snapshot": 99, "subhalo_id": 424601}
         del sim_block[missing_field]
         m_path = tmp_path / f"missing_{missing_field}_manifest.json"
-        m_path.write_text(
-            json.dumps({"simulation": sim_block, "checksums": {"sha256": sha}}),
-            encoding="utf-8",
-        )
-        monkeypatch.setitem(dm.TRUSTED_MANIFEST_REGISTRY, f"missing_{missing_field}", m_path)
+        m_bytes = json.dumps({"simulation": sim_block, "checksums": {"sha256": sha}}).encode("utf-8")
+        m_path.write_bytes(m_bytes)
+        m_sha = hashlib.sha256(m_bytes).hexdigest()
+        entry = dm.TrustedManifestEntry(manifest_path=Path(m_path), manifest_sha256=m_sha)
+        monkeypatch.setattr(dm, "_trusted_manifest_map", lambda p=m_path, e=entry: {p.resolve(): e})
         status, msg, _ = verify_simulation_asset(str(asset), str(m_path))
         assert status == VerificationStatus.INVALID
         assert f"simulation.{missing_field}" in msg
@@ -234,6 +235,7 @@ def test_source_metadata_mismatch_rejected(tmp_path, monkeypatch):
     """Source metadata cross-check: Manifest claiming different subhalo_id than source JSON must fail."""
     import json
     import hashlib
+    from pathlib import Path
     import specsynth.contracts.data_mode as dm
 
     asset = tmp_path / "mismatched_sublink.json"
@@ -242,17 +244,57 @@ def test_source_metadata_mismatch_rejected(tmp_path, monkeypatch):
     sha = hashlib.sha256(raw).hexdigest()
 
     m_path = tmp_path / "mismatch_manifest.json"
-    m_path.write_text(
-        json.dumps({
-            "simulation": {"name": "IllustrisTNG-100-1", "snapshot": 99, "subhalo_id": 424601},
-            "checksums": {"sha256": sha},
-        }),
-        encoding="utf-8",
-    )
-    monkeypatch.setitem(dm.TRUSTED_MANIFEST_REGISTRY, "mismatch_test", m_path)
+    m_bytes = json.dumps({
+        "simulation": {"name": "IllustrisTNG-100-1", "snapshot": 99, "subhalo_id": 424601},
+        "checksums": {"sha256": sha},
+    }).encode("utf-8")
+    m_path.write_bytes(m_bytes)
+    m_sha = hashlib.sha256(m_bytes).hexdigest()
+    entry = dm.TrustedManifestEntry(manifest_path=Path(m_path), manifest_sha256=m_sha)
+    monkeypatch.setattr(dm, "_trusted_manifest_map", lambda p=m_path, e=entry: {p.resolve(): e})
     status, msg, _ = verify_simulation_asset(str(asset), str(m_path))
     assert status == VerificationStatus.INVALID
     assert "Source metadata mismatch" in msg
+
+
+def test_issue_36_37_38_hardening(monkeypatch):
+    """Verify #36 immutable trust root, #37 fail-closed HDF5/cutout checks, and #38 non-promoting aliases."""
+    import builtins
+    import specsynth.contracts.data_mode as dm
+    from types import MappingProxyType
+
+    # #36: TRUSTED_MANIFEST_REGISTRY is immutable
+    assert isinstance(dm.TRUSTED_MANIFEST_REGISTRY, MappingProxyType)
+    with pytest.raises(TypeError):
+        dm.TRUSTED_MANIFEST_REGISTRY["injected"] = None  # type: ignore[index]
+
+    # #38: Identity-promoting aliases rejected by DataMode.from_str
+    for alias in ("tng", "real", "snapshot", "simulation", "tng100", "tng100-1", "live", "gemm"):
+        with pytest.raises(ValueError, match="Identity-promoting aliases are disallowed"):
+            DataMode.from_str(alias)
+
+    # #37: verify_simulation_cutout_manifest validates expected_snapshot & expected_subhalo_id
+    if os.path.exists(TNG_REAL_CUTOUT):
+        st_snap, msg_snap = verify_simulation_cutout_manifest(TNG_REAL_CUTOUT, expected_snapshot=50)
+        assert st_snap == VerificationStatus.INVALID
+        assert "Snapshot mismatch" in msg_snap
+
+        st_sub, msg_sub = verify_simulation_cutout_manifest(TNG_REAL_CUTOUT, expected_subhalo_id=999999)
+        assert st_sub == VerificationStatus.INVALID
+        assert "Subhalo mismatch" in msg_sub
+
+        # #37: If h5py is unavailable, HDF5 verification fails closed to UNKNOWN (never VERIFIED)
+        real_import = builtins.__import__
+
+        def block_h5py(name, *args, **kwargs):
+            if name == "h5py":
+                raise ImportError("blocked h5py for fail-closed test")
+            return real_import(name, *args, **kwargs)
+
+        monkeypatch.setattr(builtins, "__import__", block_h5py)
+        st_noh5, msg_noh5, _ = verify_simulation_asset(TNG_REAL_CUTOUT, TNG_REAL_MANIFEST)
+        assert st_noh5 == VerificationStatus.UNKNOWN
+        assert "h5py is unavailable" in msg_noh5
 
 
 def test_rule_1_operative_factory_verification():

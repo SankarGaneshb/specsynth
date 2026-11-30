@@ -18,6 +18,7 @@
  * Legacy aliases (psi_* and sps_*) are fully supported for seamless backward compatibility.
  */
 
+import { execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -28,14 +29,99 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const REPO_ROOT = path.resolve(__dirname, '..');
 
-export const TRUSTED_MANIFEST_REGISTRY = {
-  tng100_subhalo_real: path.resolve(REPO_ROOT, 'sample_models/3d/tng100_subhalo_real_manifest.json'),
-  tng100_subhalo_424601: path.resolve(REPO_ROOT, 'sample_models/3d/tng100_subhalo_real_manifest.json'),
-  tng_424601: path.resolve(REPO_ROOT, 'sample_models/3d/tng100_subhalo_real_manifest.json'),
-  '424601': path.resolve(REPO_ROOT, 'sample_models/3d/tng100_subhalo_real_manifest.json'),
-  tng100_subhalo_424601_sublink: path.resolve(REPO_ROOT, 'sample_models/evolution/tng100_subhalo_424601_sublink_manifest.json'),
-  tng100_subhalo_424601_sublink_tree: path.resolve(REPO_ROOT, 'sample_models/evolution/tng100_subhalo_424601_sublink_manifest.json'),
-};
+const _TNG_3D_MANIFEST = Object.freeze({
+  manifestPath: path.resolve(REPO_ROOT, 'sample_models/3d/tng100_subhalo_real_manifest.json'),
+  manifestSha256: '76a00d1c10f0d35a841f65ede2577df4417efd117166b16a9882fed69c6eebe6',
+});
+const _TNG_SUBLINK_MANIFEST = Object.freeze({
+  manifestPath: path.resolve(REPO_ROOT, 'sample_models/evolution/tng100_subhalo_424601_sublink_manifest.json'),
+  manifestSha256: 'abe75c0d3c40f26a76dbb72bf086d27deff3ad7a93a0ff0959fa62c2901b31c4',
+});
+
+// Issue #36: Immutable trust root (deeply frozen, no caller override permitted)
+export const TRUSTED_MANIFEST_REGISTRY = Object.freeze({
+  tng100_subhalo_real: _TNG_3D_MANIFEST,
+  tng100_subhalo_424601: _TNG_3D_MANIFEST,
+  tng_424601: _TNG_3D_MANIFEST,
+  '424601': _TNG_3D_MANIFEST,
+  tng100_subhalo_424601_sublink: _TNG_SUBLINK_MANIFEST,
+  tng100_subhalo_424601_sublink_tree: _TNG_SUBLINK_MANIFEST,
+});
+
+// Issue #38: Canonical Source Identity Catalog (recognises source + docs without promoting authenticity)
+export const SOURCE_IDENTITY_CATALOG = Object.freeze({
+  illustristng_tng100_1: Object.freeze({
+    canonical_family: 'IllustrisTNG',
+    canonical_suite: 'TNG100-1',
+    aliases: Object.freeze(['illustristng', 'illustristng-100-1', 'tng100-1', 'tng100', 'tng-100', 'tng_100', 'tng']),
+    documentation_url: 'https://www.tng-project.org/data/docs/specifications/',
+    citation: 'Nelson et al. (2019), Computational Astrophysics and Cosmology, 6, 2',
+    release_notes_url: 'https://www.tng-project.org/data/docs/background/',
+    troubleshooting_url: 'https://www.tng-project.org/data/docs/faq/',
+  }),
+  eagle_refl0100n1504: Object.freeze({
+    canonical_family: 'EAGLE',
+    canonical_suite: 'RefL0100N1504',
+    aliases: Object.freeze(['eagle', 'eagle-ref', 'refl0100n1504', 'eagle_refl0100n1504']),
+    documentation_url: 'https://icc.dur.ac.uk/Eagle/database.php',
+    citation: 'Schaye et al. (2015), MNRAS, 446, 521; McAlpine et al. (2016), Astronomy and Computing, 15, 72',
+    release_notes_url: 'https://icc.dur.ac.uk/Eagle/database.php',
+    troubleshooting_url: 'https://icc.dur.ac.uk/Eagle/faq.php',
+  }),
+  fire2_m12: Object.freeze({
+    canonical_family: 'FIRE-2',
+    canonical_suite: 'Latte / m12',
+    aliases: Object.freeze(['fire', 'fire2', 'fire-2', 'm12i']),
+    documentation_url: 'https://fire.northwestern.edu/data/',
+    citation: 'Wetzel et al. (2023), ApJS, 265, 44',
+    release_notes_url: 'https://fire.northwestern.edu/data/',
+    troubleshooting_url: 'https://fire.northwestern.edu/data/',
+  }),
+});
+
+export function resolveSourceIdentity(declaredName, snapshot = null, subhaloId = null, fileDerivedName = null) {
+  const matchCatalog = (name) => {
+    if (!name || typeof name !== 'string') return null;
+    const norm = name.trim().toLowerCase();
+    for (const entry of Object.values(SOURCE_IDENTITY_CATALOG)) {
+      if (norm === entry.canonical_family.toLowerCase() || norm === entry.canonical_suite.toLowerCase()) return entry;
+      if (entry.aliases.includes(norm) || entry.aliases.some((a) => a.length >= 4 && norm.includes(a))) return entry;
+    }
+    return null;
+  };
+  const dec = matchCatalog(declaredName);
+  const fEntry = matchCatalog(fileDerivedName);
+  const conflict = Boolean(
+    dec && fEntry && (dec.canonical_family !== fEntry.canonical_family || dec.canonical_suite !== fEntry.canonical_suite)
+  );
+  const chosen = fEntry || dec;
+  if (chosen) {
+    return {
+      canonical_family: chosen.canonical_family,
+      canonical_suite: chosen.canonical_suite,
+      snapshot,
+      subhalo_id: subhaloId,
+      declared_identity: declaredName || null,
+      file_derived_identity: fileDerivedName || null,
+      identity_conflict: conflict,
+      conflict_details: conflict ? `Source mismatch: '${declaredName}' != '${fileDerivedName}'` : null,
+      documentation_url: chosen.documentation_url,
+      citation: chosen.citation,
+      release_notes_url: chosen.release_notes_url,
+      troubleshooting_url: chosen.troubleshooting_url,
+    };
+  }
+  return {
+    canonical_family: declaredName || fileDerivedName || 'Unclassified Source',
+    canonical_suite: null,
+    snapshot,
+    subhalo_id: subhaloId,
+    declared_identity: declaredName || null,
+    file_derived_identity: fileDerivedName || null,
+    identity_conflict: false,
+    conflict_details: null,
+  };
+}
 
 /**
  * Compute cryptographic SHA-256 digest from actual file bytes on disk.
@@ -46,36 +132,65 @@ export function computeFileSha256(filePath) {
   return crypto.createHash('sha256').update(buffer).digest('hex');
 }
 
+function computeNormalizedManifestSha256(manifestPath) {
+  const raw = fs.readFileSync(manifestPath, 'utf8').replace(/\r\n/g, '\n');
+  return crypto.createHash('sha256').update(raw, 'utf8').digest('hex');
+}
+
+function findPythonExecutable() {
+  const winVenv = path.resolve(REPO_ROOT, '.venv/Scripts/python.exe');
+  if (fs.existsSync(winVenv)) return winVenv;
+  const nixVenv = path.resolve(REPO_ROOT, '.venv/bin/python');
+  if (fs.existsSync(nixVenv)) return nixVenv;
+  return process.platform === 'win32' ? 'python' : 'python3';
+}
+
 /**
- * WP1: Resolve a manifest strictly from TRUSTED_MANIFEST_REGISTRY.
- * Co-located manifest discovery is disabled; unregistered manifests are rejected.
+ * Issue #36: Resolve a manifest strictly from the immutable TRUSTED_MANIFEST_REGISTRY
+ * and verify its pinned SHA-256 digest on disk. No caller override is permitted.
  */
-export function resolveTrustedManifest(filePath, manifestPath, registryOverride = null) {
-  const registry = registryOverride || TRUSTED_MANIFEST_REGISTRY;
-  const trustedPaths = new Set(Object.values(registry).map((p) => path.resolve(p)));
+export function resolveTrustedManifest(filePath, manifestPath) {
+  const trustedByPath = new Map(
+    Object.values(TRUSTED_MANIFEST_REGISTRY).map((e) => [path.resolve(e.manifestPath), e])
+  );
 
   if (manifestPath) {
     const resolved = path.resolve(manifestPath);
     if (!fs.existsSync(resolved)) {
       return { manifestPath: null, error: `Trusted manifest not found on disk: ${manifestPath}` };
     }
-    if (!trustedPaths.has(resolved)) {
+    const entry = trustedByPath.get(resolved);
+    if (!entry) {
       return {
         manifestPath: null,
         error: `Untrusted manifest rejected: '${manifestPath}' is not registered in TRUSTED_MANIFEST_REGISTRY.`,
+      };
+    }
+    const actualManifestSha = computeNormalizedManifestSha256(resolved);
+    if (actualManifestSha.toLowerCase() !== entry.manifestSha256.toLowerCase()) {
+      return {
+        manifestPath: null,
+        error: `Untrusted manifest rejected: '${path.basename(resolved)}' SHA-256 mismatch against pinned trust root.`,
       };
     }
     return { manifestPath: resolved, error: null };
   }
 
   const stem = path.basename(filePath, path.extname(filePath)).toLowerCase();
-  for (const [key, mPath] of Object.entries(registry)) {
+  for (const [key, entry] of Object.entries(TRUSTED_MANIFEST_REGISTRY)) {
     if (key === stem || (key.length >= 6 && stem.includes(key))) {
-      const resolved = path.resolve(mPath);
-      if (fs.existsSync(resolved)) {
-        return { manifestPath: resolved, error: null };
+      const resolved = path.resolve(entry.manifestPath);
+      if (!fs.existsSync(resolved)) {
+        return { manifestPath: null, error: `Registered manifest '${entry.manifestPath}' missing on disk.` };
       }
-      return { manifestPath: null, error: `Registered manifest '${mPath}' missing on disk.` };
+      const actualManifestSha = computeNormalizedManifestSha256(resolved);
+      if (actualManifestSha.toLowerCase() !== entry.manifestSha256.toLowerCase()) {
+        return {
+          manifestPath: null,
+          error: `Untrusted manifest rejected: '${path.basename(resolved)}' SHA-256 mismatch against pinned trust root.`,
+        };
+      }
+      return { manifestPath: resolved, error: null };
     }
   }
   return {
@@ -85,23 +200,15 @@ export function resolveTrustedManifest(filePath, manifestPath, registryOverride 
 }
 
 /**
- * Operatively verify an asset file against a registered trusted manifest.
- * Enforces identical rules to Python verify_simulation_asset:
- *   - WP1: Manifest must be registered in TRUSTED_MANIFEST_REGISTRY
- *   - WP2 / Rule 1: Actual disk bytes hashed with SHA-256
- *   - WP3: Required identity fields (simulation.name, snapshot, subhalo_id) must be present (no defaults)
- *   - Source metadata cross-validation: JSON / HDF5 metadata must match manifest identity
+ * Issue #37: Operatively verify an asset file against the immutable TRUSTED_MANIFEST_REGISTRY.
+ * Enforces identical fail-closed rules as Python verify_simulation_asset (including mandatory HDF5 Header inspection).
  */
-export function verifySimulationAsset(filePath, manifestPath, registryOverride = null) {
+export function verifySimulationAsset(filePath, manifestPath) {
   if (!filePath || !fs.existsSync(filePath)) {
     return { verified: false, status: 'invalid', error: `Simulation asset not found on disk: ${filePath}` };
   }
 
-  const { manifestPath: resolvedManifestPath, error: resolveErr } = resolveTrustedManifest(
-    filePath,
-    manifestPath,
-    registryOverride
-  );
+  const { manifestPath: resolvedManifestPath, error: resolveErr } = resolveTrustedManifest(filePath, manifestPath);
   if (!resolvedManifestPath) {
     return { verified: false, status: 'invalid', error: resolveErr };
   }
@@ -109,7 +216,6 @@ export function verifySimulationAsset(filePath, manifestPath, registryOverride =
   try {
     const manifest = JSON.parse(fs.readFileSync(resolvedManifestPath, 'utf8'));
 
-    // WP3: Validate required identity fields (never supply defaults)
     const sim = manifest.simulation;
     if (!sim || typeof sim !== 'object') {
       return {
@@ -161,7 +267,7 @@ export function verifySimulationAsset(filePath, manifestPath, registryOverride =
       };
     }
 
-    // Cross-validate source metadata
+    // Cross-validate source metadata (fail-closed)
     if (filePath.endsWith('.hdf5') || filePath.endsWith('.h5')) {
       const fd = fs.openSync(filePath, 'r');
       try {
@@ -179,21 +285,71 @@ export function verifySimulationAsset(filePath, manifestPath, registryOverride =
       } finally {
         fs.closeSync(fd);
       }
-      // Cross-check companion webgl_json metadata if linked
+
+      // Companion webgl_json is mandatory if declared in linked_files and must pass SHA-256 + subhalo check
       const webglRel = manifest.linked_files?.webgl_json;
       if (webglRel) {
         const webglPath = path.resolve(REPO_ROOT, webglRel);
-        if (fs.existsSync(webglPath)) {
-          const webglData = JSON.parse(fs.readFileSync(webglPath, 'utf8'));
-          if (webglData?.provenance?.subhalo_id !== undefined && Number(webglData.provenance.subhalo_id) !== Number(subhaloId)) {
+        if (!fs.existsSync(webglPath)) {
+          return {
+            verified: false,
+            status: 'invalid',
+            error: `Linked WebGL JSON asset missing on disk: ${webglRel}`,
+            manifest,
+          };
+        }
+        if (checksums.webgl_json_sha256) {
+          const actualWebglSha = computeFileSha256(webglPath);
+          if (actualWebglSha.toLowerCase() !== checksums.webgl_json_sha256.toLowerCase()) {
             return {
               verified: false,
               status: 'invalid',
-              error: `Source metadata mismatch: webgl_json subhalo_id ${webglData.provenance.subhalo_id} != manifest ${subhaloId}`,
+              error: `Linked WebGL JSON checksum mismatch: ${actualWebglSha} != ${checksums.webgl_json_sha256}`,
               manifest,
             };
           }
         }
+        const webglData = JSON.parse(fs.readFileSync(webglPath, 'utf8'));
+        if (webglData?.provenance?.subhalo_id === undefined || Number(webglData.provenance.subhalo_id) !== Number(subhaloId)) {
+          return {
+            verified: false,
+            status: 'invalid',
+            error: `Source metadata mismatch: webgl_json subhalo_id ${webglData?.provenance?.subhalo_id} != manifest ${subhaloId}`,
+            manifest,
+          };
+        }
+      }
+
+      // Mandatory HDF5 Header & dataset verification via Python h5py parity bridge (fail closed to 'unknown' if unavailable)
+      try {
+        const pyExe = findPythonExecutable();
+        const pyScript = [
+          'import json, sys',
+          'from specsynth.contracts.data_mode import verify_simulation_asset',
+          'st, msg, _ = verify_simulation_asset(sys.argv[1], sys.argv[2])',
+          'print(json.dumps({"status": st.value, "msg": msg}))',
+        ].join('; ');
+        const out = execFileSync(pyExe, ['-c', pyScript, filePath, resolvedManifestPath], {
+          cwd: REPO_ROOT,
+          encoding: 'utf8',
+          stdio: ['ignore', 'pipe', 'pipe'],
+        });
+        const pyCheck = JSON.parse(out.trim());
+        if (pyCheck.status !== 'verified') {
+          return {
+            verified: false,
+            status: pyCheck.status || 'invalid',
+            error: pyCheck.msg || 'HDF5 Header verification failed',
+            manifest,
+          };
+        }
+      } catch (pyErr) {
+        return {
+          verified: false,
+          status: 'unknown',
+          error: `HDF5 verification incomplete: Python h5py Header inspection unavailable (${pyErr.message})`,
+          manifest,
+        };
       }
     } else if (filePath.endsWith('.json')) {
       const jdata = JSON.parse(fs.readFileSync(filePath, 'utf8'));
@@ -234,6 +390,7 @@ export function verifySimulationAsset(filePath, manifestPath, registryOverride =
       expectedSha,
       manifest,
       simulation: sim,
+      source_identity: resolveSourceIdentity(simName, snap, subhaloId, simName),
     };
   } catch (err) {
     return { verified: false, status: 'invalid', error: err.message };

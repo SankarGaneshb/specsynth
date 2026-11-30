@@ -24,6 +24,7 @@ from specsynth.contracts.data_mode import (
     SourceProvenance,
     VerificationStatus,
     compute_file_sha256,
+    resolve_source_identity,
     verify_simulation_asset,
 )
 from specsynth.contracts.mcp import (

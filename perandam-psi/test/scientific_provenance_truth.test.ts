@@ -20,7 +20,7 @@ import fs from 'node:fs';
 
 const cryptoHash = (buf: Buffer) => crypto.createHash('sha256').update(buf).digest('hex');
 import { fileURLToPath } from 'node:url';
-import { CANONICAL_MCP_TOOLS, verifySimulationAsset, computeFileSha256, TRUSTED_MANIFEST_REGISTRY } from '../mcp_server.mjs';
+import { CANONICAL_MCP_TOOLS, verifySimulationAsset, computeFileSha256, TRUSTED_MANIFEST_REGISTRY, resolveSourceIdentity } from '../mcp_server.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -129,26 +129,42 @@ test('Node MCP: verifySimulationAsset Operatively Rejects Missing, Tampered, and
     if (fs.existsSync(tmpColocated)) fs.unlinkSync(tmpColocated);
   }
 
-  // Negative 5 (WP3): Missing required identity fields rejected even when registered
+  // Negative 5 (Issue #36): TRUSTED_MANIFEST_REGISTRY is deeply immutable and caller overrides are ignored
+  assert.equal(Object.isFrozen(TRUSTED_MANIFEST_REGISTRY), true, 'TRUSTED_MANIFEST_REGISTRY must be frozen');
+  assert.throws(() => {
+    (TRUSTED_MANIFEST_REGISTRY as any).evil_key = { manifestPath: 'evil.json', manifestSha256: '000' };
+  }, TypeError, 'Mutating TRUSTED_MANIFEST_REGISTRY must throw');
+
   const tmpJsonAsset = path.resolve(__dirname, 'tmp_missing_id_asset.json');
   const tmpJsonManifest = path.resolve(__dirname, 'tmp_missing_id_manifest.json');
   const jsonPayload = JSON.stringify({ simulation: 'IllustrisTNG-100-1', subhalo_id: 424601 });
   fs.writeFileSync(tmpJsonAsset, jsonPayload);
   const jsonSha = cryptoHash(Buffer.from(jsonPayload));
   fs.writeFileSync(tmpJsonManifest, JSON.stringify({
-    simulation: { name: 'IllustrisTNG-100-1', snapshot: 99 }, // missing subhalo_id
+    simulation: { name: 'IllustrisTNG-100-1', snapshot: 99 },
     checksums: { sha256: jsonSha },
   }));
   try {
-    const overrideReg = { ...TRUSTED_MANIFEST_REGISTRY, tmp_missing_id: tmpJsonManifest };
-    const vMissingId = verifySimulationAsset(tmpJsonAsset, tmpJsonManifest, overrideReg);
-    assert.equal(vMissingId.verified, false);
-    assert.equal(vMissingId.status, 'invalid');
-    assert.match(vMissingId.error, /simulation\.subhalo_id/i);
+    const overrideAttempt = { ...TRUSTED_MANIFEST_REGISTRY, tmp_missing_id: { manifestPath: tmpJsonManifest, manifestSha256: '000' } };
+    const vRejected = (verifySimulationAsset as any)(tmpJsonAsset, tmpJsonManifest, overrideAttempt);
+    assert.equal(vRejected.verified, false);
+    assert.equal(vRejected.status, 'invalid');
+    assert.match(vRejected.error, /Untrusted manifest rejected/i);
   } finally {
     if (fs.existsSync(tmpJsonAsset)) fs.unlinkSync(tmpJsonAsset);
     if (fs.existsSync(tmpJsonManifest)) fs.unlinkSync(tmpJsonManifest);
   }
+
+  // Issue #38: Source identity recognition for both TNG100-1 and non-TNG (EAGLE) preserves docs without promoting authenticity
+  const tngId = resolveSourceIdentity('tng100', 99, 424601);
+  assert.equal(tngId.canonical_family, 'IllustrisTNG');
+  assert.equal(tngId.canonical_suite, 'TNG100-1');
+  assert.ok(tngId.documentation_url?.includes('tng-project.org'));
+
+  const eagleId = resolveSourceIdentity('EAGLE', 28, 12345);
+  assert.equal(eagleId.canonical_family, 'EAGLE');
+  assert.equal(eagleId.canonical_suite, 'RefL0100N1504');
+  assert.ok(eagleId.documentation_url?.includes('icc.dur.ac.uk'));
 });
 
 test('Node MCP: Unmanifested Evolution Tracks Fail Closed to analytical_mock (No Manufactured TNG)', async () => {

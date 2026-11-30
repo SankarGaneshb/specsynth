@@ -263,3 +263,34 @@ def test_verification_rules_cross_language_parity(tmp_path):
     py_st3, _, _ = verify_simulation_asset("nonexistent.hdf5", str(real_manifest))
     nd_res3 = run_node_verify("nonexistent.hdf5", str(real_manifest))
     assert py_st3.value == nd_res3["status"] == "invalid"
+
+    # 4. #36: Attempting to pass registryOverride in Node is ignored (untrusted manifest still rejected)
+    override_script = (
+        "import { verifySimulationAsset } from './perandam-psi/mcp_server.mjs'; "
+        f"console.log(JSON.stringify(verifySimulationAsset({json.dumps(str(real_hdf5))}, {json.dumps(str(fake_manifest))}, {{}})));"
+    )
+    ov_res = subprocess.run(
+        ["node", "--input-type=module", "-e", override_script],
+        cwd=str(REPO_ROOT),
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert json.loads(ov_res.stdout.strip())["status"] == "invalid"
+
+
+def test_issue_40_end_to_end_api_mcp_parity():
+    """#40: Python MCP, Node MCP, and HTTP bridge handler return consistent provenance semantics."""
+    py_server = SpecsynthMCPServer()
+    py_3d = json.loads(
+        py_server.handle_request({
+            "jsonrpc": "2.0",
+            "id": 40,
+            "method": "tools/call",
+            "params": {"name": "specsynth_get_3d_galaxy", "arguments": {"galaxy_id": "tng100_subhalo_real"}},
+        })["result"]["content"][0]["text"]
+    )
+    node_3d = run_node_mcp_call("specsynth_get_3d_galaxy", {"galaxy_id": "tng100_subhalo_real"})
+    assert py_3d["data_mode"] == node_3d["data_mode"] == "simulation_derived"
+    assert py_3d["source_provenance"]["verification_status"] == node_3d["source_provenance"]["verification_status"] == "verified"
+    assert py_3d["execution_provenance"]["execution_mode"] == node_3d["execution_provenance"]["execution_mode"] == "precomputed_cached"

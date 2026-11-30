@@ -21,7 +21,8 @@ import hashlib
 import json
 import os
 from pathlib import Path
-from typing import Any, Dict, Optional, Union
+from types import MappingProxyType
+from typing import Any, Optional, Union
 
 
 class VerificationStatus(str, Enum):
@@ -29,65 +30,75 @@ class VerificationStatus(str, Enum):
     Authoritative verification status of data provenance.
     Requires auditable proof against trusted manifests or cryptographic checksums.
     """
-    UNKNOWN = "unknown"        # Unverified / no manifest available
+    UNKNOWN = "unknown"        # Unverified / no manifest available / incomplete evidence
     DECLARED = "declared"      # Caller asserted metadata without independent validation
-    VERIFIED = "verified"      # Independently verified against authentic on-disk manifest and checksum
-    INVALID = "invalid"        # Failed validation, tampered checksum, or fabricated identity
+    VERIFIED = "verified"      # Independently verified against immutable trusted manifest & source metadata
+    INVALID = "invalid"        # Failed validation, tampered checksum, or conflicting identity
 
     @classmethod
     def from_str(cls, val: str | VerificationStatus) -> VerificationStatus:
+        """Parse canonical verification status strings fail-closed (no loose promotion aliases)."""
         if isinstance(val, cls):
             return val
         s = str(val).strip().lower()
         for member in cls:
             if member.value == s:
                 return member
-        if s in ("verified_against_manifest", "verified_authentic", "authentic", "pass"):
-            return cls.VERIFIED
-        if s in ("declared_unverified", "asserted", "unverified"):
-            return cls.DECLARED
-        if s in ("tampered_invalid", "tampered", "corrupted", "failed", "fail"):
-            return cls.INVALID
-        if s in ("unknown_unverified", "none", "", "unavailable"):
+        if s in ("none", ""):
             return cls.UNKNOWN
         raise ValueError(
             f"Invalid verification_status '{val}'. Must be one of: {[m.value for m in cls]}"
         )
 
 
-class DataMode(str, Enum):
-    """Canonical data provenance modes."""
-    SIMULATION_DERIVED = "simulation_derived"
-    CACHED_REFERENCE = "cached_reference"
-    LIVE_COMPUTATION = "live_computation"  # DEPRECATED: Legacy alias; use ExecutionMode.LIVE_BACKEND.
-    ANALYTICAL_MOCK = "analytical_mock"
-    ILLUSTRATIVE_DEMO = "illustrative_demo"
-    UNKNOWN_UNVERIFIED = "unknown_unverified"
+class ScientificValidationStatus(str, Enum):
+    """Dimension 5: Independent scientific validation status (separate from software tests)."""
+    NOT_ASSESSED = "not_assessed"
+    TESTED = "tested"
+    INDEPENDENTLY_VALIDATED = "independently_validated"
 
     @classmethod
-    def from_str(cls, val: str | DataMode) -> DataMode:
-        """Parse string or return existing DataMode fail-closed."""
+    def from_str(cls, val: str | ScientificValidationStatus) -> ScientificValidationStatus:
         if isinstance(val, cls):
             return val
         s = str(val).strip().lower()
         for member in cls:
             if member.value == s:
                 return member
-        # Fallback aliases
-        if s in ("real", "simulation", "tng", "snapshot", "tng100", "tng100-1"):
-            return cls.SIMULATION_DERIVED
-        if s in ("cached", "reference", "goods-s", "calibration", "goods_s_mock"):
-            return cls.CACHED_REFERENCE
-        if s in ("live", "computed", "gemm", "engine"):
-            return cls.LIVE_COMPUTATION
-        if s in ("mock", "procedural", "procedural_illustrative", "analytical"):
-            return cls.ANALYTICAL_MOCK
-        if s in ("demo", "illustrative", "fallback"):
-            return cls.ILLUSTRATIVE_DEMO
+        raise ValueError(
+            f"Invalid scientific_validation '{val}'. Must be one of: {[m.value for m in cls]}"
+        )
+
+
+class DataMode(str, Enum):
+    """Canonical data provenance / classification modes (Dimension 3)."""
+    SIMULATION_DERIVED = "simulation_derived"
+    CACHED_REFERENCE = "cached_reference"
+    LIVE_COMPUTATION = "live_computation"  # DEPRECATED: Legacy alias; use ExecutionMode.LIVE_BACKEND.
+    ANALYTICAL_MOCK = "analytical_mock"
+    ILLUSTRATIVE_DEMO = "illustrative_demo"
+    OBSERVATIONAL = "observational"
+    UNKNOWN_UNVERIFIED = "unknown_unverified"
+
+    @classmethod
+    def from_str(cls, val: str | DataMode) -> DataMode:
+        """
+        Parse canonical DataMode string fail-closed.
+        Issue #38: Identity-promoting aliases ('tng', 'real', 'snapshot', 'simulation',
+        'live', 'gemm', etc.) are strictly rejected so recognising a source name
+        never promotes data into SIMULATION_DERIVED.
+        """
+        if isinstance(val, cls):
+            return val
+        s = str(val).strip().lower()
+        for member in cls:
+            if member.value == s:
+                return member
         if s in ("unknown", "unverified", "none", ""):
             return cls.UNKNOWN_UNVERIFIED
         raise ValueError(
-            f"Invalid data_mode '{val}'. Must be one of: {[m.value for m in cls]}"
+            f"Invalid data_mode '{val}'. Identity-promoting aliases are disallowed; "
+            f"must be one of: {[m.value for m in cls]}"
         )
 
     def is_empirical_science(self) -> bool:
@@ -130,14 +141,172 @@ class ExecutionMode(str, Enum):
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
-TRUSTED_MANIFEST_REGISTRY: dict[str, Path] = {
-    "tng100_subhalo_real": REPO_ROOT / "sample_models" / "3d" / "tng100_subhalo_real_manifest.json",
-    "tng100_subhalo_424601": REPO_ROOT / "sample_models" / "3d" / "tng100_subhalo_real_manifest.json",
-    "tng_424601": REPO_ROOT / "sample_models" / "3d" / "tng100_subhalo_real_manifest.json",
-    "424601": REPO_ROOT / "sample_models" / "3d" / "tng100_subhalo_real_manifest.json",
-    "tng100_subhalo_424601_sublink": REPO_ROOT / "sample_models" / "evolution" / "tng100_subhalo_424601_sublink_manifest.json",
-    "tng100_subhalo_424601_sublink_tree": REPO_ROOT / "sample_models" / "evolution" / "tng100_subhalo_424601_sublink_manifest.json",
-}
+
+@dataclass(frozen=True)
+class TrustedManifestEntry:
+    """Immutable trust-root entry pinning a manifest path and its expected normalized SHA-256."""
+    manifest_path: Path
+    manifest_sha256: str
+
+
+_TNG_3D_MANIFEST_ENTRY = TrustedManifestEntry(
+    manifest_path=REPO_ROOT / "sample_models" / "3d" / "tng100_subhalo_real_manifest.json",
+    manifest_sha256="76a00d1c10f0d35a841f65ede2577df4417efd117166b16a9882fed69c6eebe6",
+)
+_TNG_SUBLINK_MANIFEST_ENTRY = TrustedManifestEntry(
+    manifest_path=REPO_ROOT / "sample_models" / "evolution" / "tng100_subhalo_424601_sublink_manifest.json",
+    manifest_sha256="abe75c0d3c40f26a76dbb72bf086d27deff3ad7a93a0ff0959fa62c2901b31c4",
+)
+
+# Issue #36: Immutable trust root (MappingProxyType prevents runtime mutation)
+TRUSTED_MANIFEST_REGISTRY: MappingProxyType[str, TrustedManifestEntry] = MappingProxyType({
+    "tng100_subhalo_real": _TNG_3D_MANIFEST_ENTRY,
+    "tng100_subhalo_424601": _TNG_3D_MANIFEST_ENTRY,
+    "tng_424601": _TNG_3D_MANIFEST_ENTRY,
+    "424601": _TNG_3D_MANIFEST_ENTRY,
+    "tng100_subhalo_424601_sublink": _TNG_SUBLINK_MANIFEST_ENTRY,
+    "tng100_subhalo_424601_sublink_tree": _TNG_SUBLINK_MANIFEST_ENTRY,
+})
+
+
+@dataclass(frozen=True)
+class SourceIdentityRecord:
+    """
+    Issue #38: Typed Source Identity & Reference Record (Dimension 1).
+    Recognises canonical simulation/catalog identity and attaches authoritative
+    documentation, citations, release notes, and troubleshooting links — WITHOUT
+    promoting verification_status or data_mode.
+    Preserves both user-declared and file-derived identities and flags conflicts.
+    """
+    canonical_family: str
+    canonical_suite: Optional[str] = None
+    snapshot: Optional[Union[str, int]] = None
+    subhalo_id: Optional[Union[str, int]] = None
+    declared_identity: Optional[str] = None
+    file_derived_identity: Optional[str] = None
+    identity_conflict: bool = False
+    conflict_details: Optional[str] = None
+    documentation_url: Optional[str] = None
+    citation: Optional[str] = None
+    release_notes_url: Optional[str] = None
+    troubleshooting_url: Optional[str] = None
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+SOURCE_IDENTITY_CATALOG: MappingProxyType[str, dict[str, Any]] = MappingProxyType({
+    "illustristng_tng100_1": {
+        "canonical_family": "IllustrisTNG",
+        "canonical_suite": "TNG100-1",
+        "aliases": ("illustristng", "illustristng-100-1", "tng100-1", "tng100", "tng-100", "tng_100", "tng"),
+        "documentation_url": "https://www.tng-project.org/data/docs/specifications/",
+        "citation": "Nelson et al. (2019), Computational Astrophysics and Cosmology, 6, 2",
+        "release_notes_url": "https://www.tng-project.org/data/docs/background/",
+        "troubleshooting_url": "https://www.tng-project.org/data/docs/faq/",
+    },
+    "illustristng_tng300_1": {
+        "canonical_family": "IllustrisTNG",
+        "canonical_suite": "TNG300-1",
+        "aliases": ("illustristng-300-1", "tng300-1", "tng300"),
+        "documentation_url": "https://www.tng-project.org/data/docs/specifications/",
+        "citation": "Nelson et al. (2019), Computational Astrophysics and Cosmology, 6, 2",
+        "release_notes_url": "https://www.tng-project.org/data/docs/background/",
+        "troubleshooting_url": "https://www.tng-project.org/data/docs/faq/",
+    },
+    "eagle_refl0100n1504": {
+        "canonical_family": "EAGLE",
+        "canonical_suite": "RefL0100N1504",
+        "aliases": ("eagle", "eagle-ref", "refl0100n1504", "eagle_refl0100n1504"),
+        "documentation_url": "https://icc.dur.ac.uk/Eagle/database.php",
+        "citation": "Schaye et al. (2015), MNRAS, 446, 521; McAlpine et al. (2016), Astronomy and Computing, 15, 72",
+        "release_notes_url": "https://icc.dur.ac.uk/Eagle/database.php",
+        "troubleshooting_url": "https://icc.dur.ac.uk/Eagle/faq.php",
+    },
+    "fire2_m12": {
+        "canonical_family": "FIRE-2",
+        "canonical_suite": "Latte / m12",
+        "aliases": ("fire", "fire2", "fire-2", "m12i"),
+        "documentation_url": "https://fire.northwestern.edu/data/",
+        "citation": "Wetzel et al. (2023), ApJS, 265, 44",
+        "release_notes_url": "https://fire.northwestern.edu/data/",
+        "troubleshooting_url": "https://fire.northwestern.edu/data/",
+    },
+})
+
+
+def _match_canonical_source(name: Optional[str]) -> Optional[dict[str, Any]]:
+    if not name or not isinstance(name, str):
+        return None
+    norm = name.strip().lower()
+    for entry in SOURCE_IDENTITY_CATALOG.values():
+        if norm == entry["canonical_family"].lower() or norm == entry["canonical_suite"].lower():
+            return entry
+        if norm in entry["aliases"] or any(alias in norm for alias in entry["aliases"] if len(alias) >= 4):
+            return entry
+    return None
+
+
+def resolve_source_identity(
+    declared_name: Optional[str],
+    snapshot: Optional[Union[str, int]] = None,
+    subhalo_id: Optional[Union[str, int]] = None,
+    file_derived_name: Optional[str] = None,
+    file_derived_snapshot: Optional[Union[str, int]] = None,
+    file_derived_subhalo_id: Optional[Union[str, int]] = None,
+) -> SourceIdentityRecord:
+    """
+    Resolve a canonical SourceIdentityRecord from declared and/or file-derived names.
+    Preserves both identities and detects conflicts explicitly without promoting authenticity.
+    """
+    dec_entry = _match_canonical_source(declared_name)
+    file_entry = _match_canonical_source(file_derived_name)
+
+    conflicts: list[str] = []
+    if dec_entry and file_entry:
+        if (
+            dec_entry["canonical_family"] != file_entry["canonical_family"]
+            or dec_entry["canonical_suite"] != file_entry["canonical_suite"]
+        ):
+            conflicts.append(
+                f"Source mismatch: declared '{declared_name}' ({dec_entry['canonical_suite']}) "
+                f"!= file-derived '{file_derived_name}' ({file_entry['canonical_suite']})"
+            )
+    elif declared_name and file_derived_name and declared_name.strip().lower() != file_derived_name.strip().lower():
+        conflicts.append(f"Source mismatch: declared '{declared_name}' != file-derived '{file_derived_name}'")
+
+    if snapshot is not None and file_derived_snapshot is not None and str(snapshot) != str(file_derived_snapshot):
+        conflicts.append(f"Snapshot mismatch: declared {snapshot} != file-derived {file_derived_snapshot}")
+    if subhalo_id is not None and file_derived_subhalo_id is not None and str(subhalo_id) != str(file_derived_subhalo_id):
+        conflicts.append(f"Subhalo mismatch: declared {subhalo_id} != file-derived {file_derived_subhalo_id}")
+
+    chosen = file_entry or dec_entry
+    if chosen:
+        return SourceIdentityRecord(
+            canonical_family=chosen["canonical_family"],
+            canonical_suite=chosen["canonical_suite"],
+            snapshot=file_derived_snapshot if file_derived_snapshot is not None else snapshot,
+            subhalo_id=file_derived_subhalo_id if file_derived_subhalo_id is not None else subhalo_id,
+            declared_identity=declared_name,
+            file_derived_identity=file_derived_name,
+            identity_conflict=bool(conflicts),
+            conflict_details="; ".join(conflicts) if conflicts else None,
+            documentation_url=chosen["documentation_url"],
+            citation=chosen["citation"],
+            release_notes_url=chosen["release_notes_url"],
+            troubleshooting_url=chosen["troubleshooting_url"],
+        )
+
+    return SourceIdentityRecord(
+        canonical_family=declared_name or file_derived_name or "Unclassified Source",
+        canonical_suite=None,
+        snapshot=file_derived_snapshot if file_derived_snapshot is not None else snapshot,
+        subhalo_id=file_derived_subhalo_id if file_derived_subhalo_id is not None else subhalo_id,
+        declared_identity=declared_name,
+        file_derived_identity=file_derived_name,
+        identity_conflict=bool(conflicts),
+        conflict_details="; ".join(conflicts) if conflicts else None,
+    )
 
 # Private module-level token; only from_verified_asset() may mint verified SourceProvenance.
 _OPERATIVE_VERIFICATION_TOKEN = object()
@@ -167,6 +336,8 @@ class SourceProvenance:
     expected_sha256: Optional[str] = None
     manifest_path: Optional[str] = None
     parent_provenance: Optional[dict[str, Any]] = None
+    source_identity: Optional[SourceIdentityRecord] = None
+    scientific_validation: ScientificValidationStatus = ScientificValidationStatus.NOT_ASSESSED
     version: str = "1.0.0"
     _verification_token: InitVar[Any] = None
 
@@ -175,8 +346,20 @@ class SourceProvenance:
             self.data_mode = DataMode.from_str(self.data_mode)
         if isinstance(self.verification_status, str):
             self.verification_status = VerificationStatus.from_str(self.verification_status)
+        if isinstance(self.scientific_validation, str):
+            self.scientific_validation = ScientificValidationStatus.from_str(self.scientific_validation)
+        if isinstance(self.source_identity, dict):
+            self.source_identity = SourceIdentityRecord(**self.source_identity)
         if not self.source_name:
             raise ValueError("source_name must not be empty in SourceProvenance")
+
+        # Issue #38: Preserve canonical source identity + docs/citations without promoting authenticity
+        if self.source_identity is None:
+            self.source_identity = resolve_source_identity(
+                declared_name=self.source_name,
+                snapshot=self.snapshot,
+                subhalo_id=self.source_id,
+            )
 
         # Rule 1 Enforcement: Verification must be an operation, not a field.
         # Public construction with VERIFIED is unconditionally forbidden — even if
@@ -208,7 +391,10 @@ class SourceProvenance:
         d = asdict(self)
         d["data_mode"] = self.data_mode.value
         d["verification_status"] = self.verification_status.value
+        d["scientific_validation"] = self.scientific_validation.value
         d["is_verified"] = self.is_verified
+        if self.source_identity is not None:
+            d["source_identity"] = self.source_identity.to_dict()
         return d
 
     @classmethod
@@ -218,7 +404,7 @@ class SourceProvenance:
             "data_mode", "source_name", "source_id", "snapshot", "redshift",
             "cosmology", "checksums", "verification_status", "verification_state",
             "content_sha256", "expected_sha256", "manifest_path",
-            "parent_provenance", "version",
+            "parent_provenance", "source_identity", "scientific_validation", "version",
         }
         filtered = {k: v for k, v in data.items() if k in allowed_fields}
         return cls(**filtered)
@@ -333,9 +519,15 @@ def compute_file_sha256(file_path: str) -> str:
     return hasher.hexdigest()
 
 
-def _trusted_manifest_paths() -> set[Path]:
-    """Return resolved Path objects for all registered trusted manifests."""
-    return {p.resolve() for p in TRUSTED_MANIFEST_REGISTRY.values()}
+def _compute_normalized_manifest_sha256(manifest_path: Path) -> str:
+    """Compute SHA-256 over LF-normalized manifest bytes for cross-OS determinism."""
+    raw = manifest_path.read_bytes().replace(b"\r\n", b"\n")
+    return hashlib.sha256(raw).hexdigest()
+
+
+def _trusted_manifest_map() -> dict[Path, TrustedManifestEntry]:
+    """Return resolved Path -> TrustedManifestEntry mapping from the immutable trust root."""
+    return {entry.manifest_path.resolve(): entry for entry in TRUSTED_MANIFEST_REGISTRY.values()}
 
 
 def resolve_trusted_manifest(
@@ -343,30 +535,43 @@ def resolve_trusted_manifest(
     manifest_path: Optional[str] = None,
 ) -> tuple[Optional[Path], Optional[str]]:
     """
-    WP1: Resolve a manifest strictly from TRUSTED_MANIFEST_REGISTRY.
-    Co-located manifest discovery is disabled; unregistered manifests are rejected.
+    Issue #36: Resolve a manifest strictly from the immutable TRUSTED_MANIFEST_REGISTRY
+    and verify its pinned manifest SHA-256 digest on disk.
     """
-    trusted_paths = _trusted_manifest_paths()
+    trusted_by_path = _trusted_manifest_map()
 
     if manifest_path:
         candidate = Path(manifest_path).resolve()
         if not candidate.exists():
             return None, f"Trusted manifest not found on disk: {manifest_path}"
-        if candidate not in trusted_paths:
+        entry = trusted_by_path.get(candidate)
+        if entry is None:
             return None, (
                 f"Untrusted manifest rejected: '{manifest_path}' is not registered in "
                 "TRUSTED_MANIFEST_REGISTRY."
+            )
+        actual_m_sha = _compute_normalized_manifest_sha256(candidate)
+        if actual_m_sha.lower() != entry.manifest_sha256.lower():
+            return None, (
+                f"Untrusted manifest rejected: manifest '{candidate.name}' SHA-256 '{actual_m_sha}' "
+                f"does not match pinned trust-root digest '{entry.manifest_sha256}'."
             )
         return candidate, None
 
     p = Path(file_path).resolve()
     stem = p.stem.lower()
-    for key, m_path in TRUSTED_MANIFEST_REGISTRY.items():
+    for key, entry in TRUSTED_MANIFEST_REGISTRY.items():
         if key == stem or (len(key) >= 6 and key in stem):
-            resolved = m_path.resolve()
-            if resolved.exists():
-                return resolved, None
-            return None, f"Registered manifest '{m_path}' missing on disk."
+            resolved = entry.manifest_path.resolve()
+            if not resolved.exists():
+                return None, f"Registered manifest '{entry.manifest_path}' missing on disk."
+            actual_m_sha = _compute_normalized_manifest_sha256(resolved)
+            if actual_m_sha.lower() != entry.manifest_sha256.lower():
+                return None, (
+                    f"Untrusted manifest rejected: manifest '{resolved.name}' SHA-256 '{actual_m_sha}' "
+                    f"does not match pinned trust-root digest '{entry.manifest_sha256}'."
+                )
+            return resolved, None
 
     return None, (
         f"Untrusted asset: no manifest registered in TRUSTED_MANIFEST_REGISTRY for '{file_path}'."
@@ -465,33 +670,49 @@ def verify_simulation_asset(
             manifest_data,
         )
 
-    # Inspect HDF5 metadata & validate claimed identity against source Header attrs
+    # Inspect HDF5 metadata & validate claimed identity against mandatory source Header attrs (#37)
     if file_path.endswith(".hdf5") or file_path.endswith(".h5"):
         try:
             import h5py
+        except ImportError:
+            return (
+                VerificationStatus.UNKNOWN,
+                f"HDF5 verification incomplete: h5py is unavailable to inspect Header metadata on {file_path}",
+                manifest_data,
+            )
+        try:
             with h5py.File(file_path, "r") as h5:
-                if "Header" in h5:
-                    hdr = h5["Header"].attrs
-                    if "Simulation" in hdr:
-                        h5_sim = hdr["Simulation"].decode() if isinstance(hdr["Simulation"], bytes) else str(hdr["Simulation"])
-                        if h5_sim.strip() != sim_name.strip():
-                            return (
-                                VerificationStatus.INVALID,
-                                f"Source metadata mismatch: HDF5 Header Simulation '{h5_sim}' != manifest '{sim_name}'",
-                                manifest_data,
-                            )
-                    if "Snapshot" in hdr and int(hdr["Snapshot"]) != int(snap):
+                if "Header" not in h5:
+                    return (
+                        VerificationStatus.INVALID,
+                        f"HDF5 verification failed: mandatory 'Header' group missing in {file_path}",
+                        manifest_data,
+                    )
+                hdr = h5["Header"].attrs
+                for req_attr in ("Simulation", "Snapshot", "SubhaloID"):
+                    if req_attr not in hdr:
                         return (
                             VerificationStatus.INVALID,
-                            f"Source metadata mismatch: HDF5 Header Snapshot {int(hdr['Snapshot'])} != manifest {snap}",
+                            f"HDF5 verification failed: mandatory Header attribute '{req_attr}' missing in {file_path}",
                             manifest_data,
                         )
-                    if "SubhaloID" in hdr and int(hdr["SubhaloID"]) != int(subhalo_id):
-                        return (
-                            VerificationStatus.INVALID,
-                            f"Source metadata mismatch: HDF5 Header SubhaloID {int(hdr['SubhaloID'])} != manifest {subhalo_id}",
-                            manifest_data,
-                        )
+                h5_sim = hdr["Simulation"].decode() if isinstance(hdr["Simulation"], bytes) else str(hdr["Simulation"])
+                h5_snap = int(hdr["Snapshot"])
+                h5_subhalo = int(hdr["SubhaloID"])
+                identity_rec = resolve_source_identity(
+                    declared_name=sim_name,
+                    snapshot=snap,
+                    subhalo_id=subhalo_id,
+                    file_derived_name=h5_sim,
+                    file_derived_snapshot=h5_snap,
+                    file_derived_subhalo_id=h5_subhalo,
+                )
+                if identity_rec.identity_conflict:
+                    return (
+                        VerificationStatus.INVALID,
+                        f"Source metadata mismatch: {identity_rec.conflict_details}",
+                        manifest_data,
+                    )
                 # Validate presence of standard particle datasets
                 datasets_to_check = manifest_data.get("datasets_consumed", [
                     "PartType4/Coordinates",
@@ -514,8 +735,6 @@ def verify_simulation_asset(
                             f"Particle count mismatch: PartType4 has {count_star} particles, manifest declares {expected_particles['star']}",
                             manifest_data,
                         )
-        except ImportError:
-            pass
         except Exception as exc:
             return (
                 VerificationStatus.INVALID,
@@ -575,14 +794,30 @@ def verify_simulation_cutout_manifest(
     expected_subhalo_id: int = 424601,
 ) -> tuple[VerificationStatus, str]:
     """
-    Independently verify actual simulation cutout file against authoritative on-disk manifest.
-    Enforces Rule 1: Operative verification; does not accept arbitrary caller assertions.
+    Independently verify actual simulation cutout file against trusted on-disk manifest.
+    Enforces Rule 1 & #37: Validates expected_sha256, expected_snapshot, and expected_subhalo_id
+    against the verified manifest rather than reporting hardcoded identity claims.
     """
     status, msg, manifest = verify_simulation_asset(file_path)
     if status != VerificationStatus.VERIFIED:
         return status, msg
 
-    # If caller supplied an expected hash, ensure it matches the verified manifest
+    sim = manifest["simulation"]
+    m_sim_name = sim["name"]
+    m_snap = int(sim["snapshot"])
+    m_subhalo = int(sim["subhalo_id"])
+
+    if int(expected_snapshot) != m_snap:
+        return (
+            VerificationStatus.INVALID,
+            f"Snapshot mismatch: expected snapshot {expected_snapshot} != verified manifest snapshot {m_snap}",
+        )
+    if int(expected_subhalo_id) != m_subhalo:
+        return (
+            VerificationStatus.INVALID,
+            f"Subhalo mismatch: expected subhalo_id {expected_subhalo_id} != verified manifest subhalo_id {m_subhalo}",
+        )
+
     actual_sha = compute_file_sha256(file_path)
     if expected_sha256 and expected_sha256.lower() != actual_sha.lower():
         return (
@@ -592,7 +827,7 @@ def verify_simulation_cutout_manifest(
 
     return (
         VerificationStatus.VERIFIED,
-        f"Cryptographic SHA-256 verified ({actual_sha}) matching IllustrisTNG-100-1 Snapshot {expected_snapshot} Subhalo {expected_subhalo_id}.",
+        f"Cryptographic SHA-256 verified ({actual_sha}) matching {m_sim_name} Snapshot {m_snap} Subhalo {m_subhalo}.",
     )
 
 

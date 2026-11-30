@@ -118,6 +118,11 @@ ROADMAP_CORE_ALLOWLIST: dict[str, dict[str, Any]] = {
         "issue": "#32",
         "feature": "Canonical DataMode and scientific provenance classifications (v1.0.0)",
     },
+    "specsynth/contracts/result.py": {
+        "milestone": "P5",
+        "issue": "#35",
+        "feature": "Canonical Scientific Result Contract and Researcher Diagnostics/Remediation (v1.0.0)",
+    },
     "specsynth/contracts/ssp.py": {
         "milestone": "P0",
         "issue": "#14",

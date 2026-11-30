@@ -22,7 +22,7 @@ export const ProvenanceModal: React.FC<ProvenanceModalProps> = ({
 
   if (!isOpen || !galaxy) return null;
 
-  // 1. Extract Source Provenance (strictly empirical, independent of connection status)
+  // 1. Extract Source Provenance strictly from evidence (never infer verified_authentic or default to cached_reference)
   const gProv = galaxy.provenance as any;
   const gSrc = galaxy.source_provenance as any;
   const sourceProv: SourceProvenance = galaxy.source_provenance || {
@@ -35,25 +35,18 @@ export const ProvenanceModal: React.FC<ProvenanceModalProps> = ({
     content_sha256: gSrc?.content_sha256 || null,
     expected_sha256: gSrc?.expected_sha256 || null,
     verification_status: gSrc?.verification_status || gProv?.verification_status || 'unknown',
-    verified_authentic: Boolean(gSrc?.verified_authentic || gProv?.verification_status === 'verified'),
+    verified_authentic: Boolean(gSrc?.verified_authentic === true && gSrc?.verification_status === 'verified'),
   };
 
-  const effectiveSourceMode: DataMode = sourceProv.data_mode || 'cached_reference';
+  const effectiveSourceMode: DataMode = sourceProv.data_mode || 'unknown_unverified';
+  const sourceIdentity = (sourceProv as any).source_identity || null;
+  const scientificValidation: string = (sourceProv as any).scientific_validation || 'not_assessed';
 
-  // 2. Extract Execution Provenance (where the active displayed photometry was computed)
-  const execProv: ExecutionProvenance = activeExecution || galaxy.execution_provenance || {
-    execution_mode: 'precomputed_cached',
-    executor: 'Precomputed Reference Store',
-    backend_url: isConnected ? 'http://127.0.0.1:8000' : null,
-    latency_ms: null,
-    timestamp_utc: new Date().toISOString(),
-    is_dynamic_override: false,
-    parameters_applied: {},
-  };
+  // 2. Extract Execution Provenance strictly from recorded execution metadata (never synthesize timestamps/endpoints/latency)
+  const recordedExec: ExecutionProvenance | null = activeExecution || galaxy.execution_provenance || null;
+  const effectiveExecMode: ExecutionMode | null = recordedExec?.execution_mode || null;
 
-  const effectiveExecMode: ExecutionMode = execProv.execution_mode || 'precomputed_cached';
-
-  // Source Mode Configurations
+  // Source Mode Configurations (factual, evidence-scoped descriptions)
   const sourceModeConfig: Record<
     DataMode,
     { label: string; badge: string; bg: string; border: string; text: string; icon: React.ReactNode; desc: string }
@@ -65,7 +58,7 @@ export const ProvenanceModal: React.FC<ProvenanceModalProps> = ({
       border: 'border-emerald-700/50',
       text: 'text-emerald-300',
       icon: <Database className="w-4 h-4 text-emerald-400" />,
-      desc: 'Authentic empirical simulation particles and properties ingested directly from hydrodynamic simulation snapshots (e.g. IllustrisTNG-100-1 cutout).',
+      desc: 'Source asset matched its registered manifest checksum and metadata checks.',
     },
     cached_reference: {
       label: 'CACHED REFERENCE',
@@ -74,7 +67,7 @@ export const ProvenanceModal: React.FC<ProvenanceModalProps> = ({
       border: 'border-indigo-700/50',
       text: 'text-indigo-300',
       icon: <ShieldCheck className="w-4 h-4 text-indigo-400" />,
-      desc: 'Calibrated reference catalog with pre-computed forward-modeled photometry, certified against Sentry physical invariants.',
+      desc: 'Pre-computed reference catalog record. Verification and independent scientific validation are tracked separately.',
     },
     live_computation: {
       label: 'LIVE COMPUTATION',
@@ -83,7 +76,7 @@ export const ProvenanceModal: React.FC<ProvenanceModalProps> = ({
       border: 'border-amber-700/50',
       text: 'text-amber-300',
       icon: <Cpu className="w-4 h-4 text-amber-400" />,
-      desc: 'Dynamically synthesized in real time via live SpecSynth Python BLAS/GEMM engine contraction (:8000).',
+      desc: 'Legacy data mode value; active execution environment is recorded under Execution Provenance.',
     },
     analytical_mock: {
       label: 'ANALYTICAL MOCK',
@@ -92,7 +85,7 @@ export const ProvenanceModal: React.FC<ProvenanceModalProps> = ({
       border: 'border-purple-700/50',
       text: 'text-purple-300',
       icon: <Atom className="w-4 h-4 text-purple-400" />,
-      desc: 'Procedural analytical benchmark model generated using Hernquist bulge, exponential disk, and NFW halo distributions.',
+      desc: 'Procedural analytical model (e.g., Hernquist bulge, exponential disk, NFW halo). Not derived from a verified simulation snapshot.',
     },
     illustrative_demo: {
       label: 'ILLUSTRATIVE DEMO',
@@ -101,7 +94,7 @@ export const ProvenanceModal: React.FC<ProvenanceModalProps> = ({
       border: 'border-slate-700/50',
       text: 'text-slate-300',
       icon: <Sparkles className="w-4 h-4 text-slate-400" />,
-      desc: 'Synthetic visual illustration track used for interface demonstrations and pedagogical walkthroughs.',
+      desc: 'Synthetic visual illustration track used for interface demonstrations.',
     },
     unknown_unverified: {
       label: 'UNKNOWN / UNVERIFIED',
@@ -110,7 +103,7 @@ export const ProvenanceModal: React.FC<ProvenanceModalProps> = ({
       border: 'border-zinc-700/50',
       text: 'text-zinc-300',
       icon: <AlertCircle className="w-4 h-4 text-zinc-400" />,
-      desc: 'Unverified specimen missing cryptographic provenance or simulation lineage. Fail-closed safe mode enforced.',
+      desc: 'Unverified record or incomplete provenance evidence. Fail-closed classification applied.',
     },
   };
 
@@ -126,7 +119,7 @@ export const ProvenanceModal: React.FC<ProvenanceModalProps> = ({
       border: 'border-cyan-700/50',
       text: 'text-cyan-300',
       icon: <Cpu className="w-4 h-4 text-cyan-400" />,
-      desc: 'Synthesized in real-time by the SpecSynth Python GEMM engine on localhost:8000. Verified server-side calculation.',
+      desc: 'Computed by the SpecSynth Python backend for the active parameter fingerprint.',
     },
     client_browser: {
       label: 'CLIENT BROWSER (JAVASCRIPT)',
@@ -135,7 +128,7 @@ export const ProvenanceModal: React.FC<ProvenanceModalProps> = ({
       border: 'border-amber-700/50',
       text: 'text-amber-300',
       icon: <Sliders className="w-4 h-4 text-amber-400" />,
-      desc: 'Computed in-flight inside the browser JavaScript thread via forwardModelGalaxy. Local responsive preview.',
+      desc: 'Computed in-flight inside the browser JavaScript thread via forwardModelGalaxy.',
     },
     precomputed_cached: {
       label: 'PRECOMPUTED CACHE',
@@ -144,12 +137,22 @@ export const ProvenanceModal: React.FC<ProvenanceModalProps> = ({
       border: 'border-indigo-700/50',
       text: 'text-indigo-300',
       icon: <ShieldCheck className="w-4 h-4 text-indigo-400" />,
-      desc: 'Static baseline reference extracted directly from catalog precomputed values without dynamic modification.',
+      desc: 'Static baseline reference loaded from recorded catalog values.',
     },
   };
 
-  const currentSourceCfg = sourceModeConfig[effectiveSourceMode] || sourceModeConfig.cached_reference;
-  const currentExecCfg = execModeConfig[effectiveExecMode] || execModeConfig.precomputed_cached;
+  const unrecordedExecCfg = {
+    label: 'EXECUTION NOT RECORDED',
+    badge: 'bg-zinc-900/90 text-zinc-300 border-zinc-600/70',
+    bg: 'bg-zinc-950/30',
+    border: 'border-zinc-700/50',
+    text: 'text-zinc-300',
+    icon: <AlertCircle className="w-4 h-4 text-zinc-400" />,
+    desc: 'No execution provenance record was attached to this payload.',
+  };
+
+  const currentSourceCfg = sourceModeConfig[effectiveSourceMode] || sourceModeConfig.unknown_unverified;
+  const currentExecCfg = (effectiveExecMode && execModeConfig[effectiveExecMode]) || unrecordedExecCfg;
 
   // Particle counts (dynamically extracted from payload, no hardcoded galaxy IDs)
   const g3d = galaxy.galaxy3d as any;
@@ -160,27 +163,55 @@ export const ProvenanceModal: React.FC<ProvenanceModalProps> = ({
   const dmCount = galaxy.galaxy3d?.particles?.dark_matter?.coordinates_kpc?.length ??
     (g3d?.components?.dark_matter?.count as number | undefined);
 
-  // Full Provenance Document
+  // Full Provenance Document (evidence-only, no fabricated fields)
   const fullProvenanceManifest = {
     schema_version: '2.0.0',
     galaxy_id: galaxy.id,
+    dimensions: {
+      source_identity: sourceIdentity || {
+        canonical_family: sourceProv.simulation || 'Not Declared in Record',
+        snapshot: sourceProv.snapshot ?? null,
+        subhalo_id: sourceProv.subhalo_id ?? null,
+      },
+      source_verification: sourceProv.verification_status || 'unknown',
+      data_classification: effectiveSourceMode,
+      execution_provenance: recordedExec ? {
+        execution_mode: recordedExec.execution_mode,
+        executor: recordedExec.executor,
+        backend_url: recordedExec.backend_url ?? null,
+        latency_ms: recordedExec.latency_ms ?? null,
+        timestamp_utc: recordedExec.timestamp_utc || null,
+        is_dynamic_override: recordedExec.is_dynamic_override ?? false,
+        parameters_applied: recordedExec.parameters_applied || {},
+      } : null,
+      scientific_validation: scientificValidation,
+    },
     source_provenance: {
       data_mode: effectiveSourceMode,
       simulation: sourceProv.simulation || 'Not Declared in Record',
       snapshot: sourceProv.snapshot ?? 'Not Declared in Record',
       subhalo_id: sourceProv.subhalo_id || 'Not Declared in Record',
       dataset_name: sourceProv.dataset_name || 'Not Declared in Record',
-      checksum_sha256: sourceProv.checksum_sha256 || 'Unverified / Not Checked',
-      verified_authentic: sourceProv.verified_authentic ?? false,
+      checksum_sha256: sourceProv.checksum_sha256 || 'Not Recorded',
+      verification_status: sourceProv.verification_status || 'unknown',
+      verified_authentic: Boolean(sourceProv.verified_authentic === true && sourceProv.verification_status === 'verified'),
     },
-    execution_provenance: {
+    execution_provenance: recordedExec ? {
       execution_mode: effectiveExecMode,
-      executor: execProv.executor,
-      backend_url: execProv.backend_url || (isConnected ? 'http://127.0.0.1:8000' : 'Offline / Client'),
-      latency_ms: execProv.latency_ms ?? (effectiveExecMode === 'client_browser' ? '<1' : null),
-      timestamp_utc: execProv.timestamp_utc,
-      is_dynamic_override: execProv.is_dynamic_override ?? false,
-      parameters_applied: execProv.parameters_applied || {},
+      executor: recordedExec.executor,
+      backend_url: recordedExec.backend_url ?? 'Not Recorded',
+      latency_ms: recordedExec.latency_ms ?? null,
+      timestamp_utc: recordedExec.timestamp_utc || 'Not Recorded',
+      is_dynamic_override: recordedExec.is_dynamic_override ?? false,
+      parameters_applied: recordedExec.parameters_applied || {},
+    } : {
+      execution_mode: 'Not Recorded',
+      executor: 'Not Recorded',
+      backend_url: 'Not Recorded',
+      latency_ms: null,
+      timestamp_utc: 'Not Recorded',
+      is_dynamic_override: false,
+      parameters_applied: {},
     },
     cosmology: galaxy.provenance?.cosmology ? {
       model: 'FlatLambdaCDM',
@@ -190,13 +221,13 @@ export const ProvenanceModal: React.FC<ProvenanceModalProps> = ({
       source: (galaxy.provenance as any)?.cosmology_source || 'Declared in Catalog Metadata',
     } : 'Not Declared in Record',
     particle_accounting: {
-      star_particles: starCount ?? 'Not Available in 2D Cutout',
-      gas_particles: gasCount ?? 'Not Available in 2D Cutout',
-      dark_matter_particles: dmCount ?? 'Not Available in 2D Cutout',
+      star_particles: starCount ?? 'Not Declared in Record',
+      gas_particles: gasCount ?? 'Not Declared in Record',
+      dark_matter_particles: dmCount ?? 'Not Declared in Record',
       coordinate_frame: 'physical_rest (kpc)',
     },
-    sentry_status: galaxy.sentry_status,
-    truth_in_labeling: 'Strict non-promotion invariant enforced: source provenance and execution provenance are decoupled and independently audited.',
+    sentry_status: galaxy.sentry_status || 'Not Recorded',
+    truth_in_labeling: 'Strict non-promotion invariant enforced: source identity, verification, data classification, execution provenance, and scientific validation are tracked independently.',
   };
 
   const handleCopyManifest = () => {
@@ -354,8 +385,25 @@ export const ProvenanceModal: React.FC<ProvenanceModalProps> = ({
                   </div>
                   <div className="flex items-center justify-between p-1.5 rounded bg-cosmos-900 border border-cosmos-800/60">
                     <span className="text-slate-400">QC Status:</span>
-                    <span className="text-emerald-400 font-semibold">{galaxy.sentry_status || 'PRISTINE'}</span>
+                    <span className="text-slate-200 font-semibold">{galaxy.sentry_status || 'Not Recorded'}</span>
                   </div>
+                  <div className="flex items-center justify-between p-1.5 rounded bg-cosmos-900 border border-cosmos-800/60">
+                    <span className="text-slate-400">Scientific Validation:</span>
+                    <span className="text-slate-200 font-semibold">{scientificValidation}</span>
+                  </div>
+                  {sourceIdentity?.documentation_url && (
+                    <div className="flex items-center justify-between p-1.5 rounded bg-cosmos-900 border border-cosmos-800/60">
+                      <span className="text-slate-400">Source Docs:</span>
+                      <a
+                        href={sourceIdentity.documentation_url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-cyan-300 underline truncate max-w-[340px]"
+                      >
+                        {sourceIdentity.canonical_family} {sourceIdentity.canonical_suite || ''}
+                      </a>
+                    </div>
+                  )}
                 </div>
               </div>
             </>
@@ -385,25 +433,25 @@ export const ProvenanceModal: React.FC<ProvenanceModalProps> = ({
                   <div className="p-2 rounded bg-cosmos-900 border border-cosmos-800/80">
                     <div className="text-slate-400 text-[10px]">Active Executor</div>
                     <div className="font-mono font-semibold text-slate-200 truncate">
-                      {execProv.executor}
+                      {recordedExec?.executor || 'Not Recorded'}
                     </div>
                   </div>
                   <div className="p-2 rounded bg-cosmos-900 border border-cosmos-800/80">
                     <div className="text-slate-400 text-[10px]">Compute Latency</div>
                     <div className="font-mono font-semibold text-cyan-300">
-                      {execProv.latency_ms !== null && execProv.latency_ms !== undefined ? `${execProv.latency_ms} ms` : 'N/A (Precomputed)'}
+                      {recordedExec?.latency_ms !== null && recordedExec?.latency_ms !== undefined ? `${recordedExec.latency_ms} ms` : 'Not Recorded'}
                     </div>
                   </div>
                   <div className="p-2 rounded bg-cosmos-900 border border-cosmos-800/80">
                     <div className="text-slate-400 text-[10px]">Backend Server URL</div>
                     <div className="font-mono font-semibold text-indigo-300 truncate">
-                      {execProv.backend_url || 'Offline / Standalone'}
+                      {recordedExec?.backend_url || 'Not Recorded'}
                     </div>
                   </div>
                   <div className="p-2 rounded bg-cosmos-900 border border-cosmos-800/80">
                     <div className="text-slate-400 text-[10px]">Dynamic Override Active</div>
-                    <div className={`font-mono font-semibold ${execProv.is_dynamic_override ? 'text-amber-400' : 'text-slate-400'}`}>
-                      {execProv.is_dynamic_override ? 'YES (User Parameters)' : 'NO (Reference Baseline)'}
+                    <div className={`font-mono font-semibold ${recordedExec?.is_dynamic_override ? 'text-amber-400' : 'text-slate-400'}`}>
+                      {recordedExec ? (recordedExec.is_dynamic_override ? 'YES (User Parameters)' : 'NO (Reference Baseline)') : 'Not Recorded'}
                     </div>
                   </div>
                 </div>
@@ -416,12 +464,12 @@ export const ProvenanceModal: React.FC<ProvenanceModalProps> = ({
                     Applied Dynamic Parameters
                   </span>
                   <span className="text-[10px] text-slate-400 font-mono">
-                    {execProv.timestamp_utc ? new Date(execProv.timestamp_utc).toLocaleTimeString() : 'N/A'}
+                    {recordedExec?.timestamp_utc ? new Date(recordedExec.timestamp_utc).toLocaleTimeString() : 'Not Recorded'}
                   </span>
                 </div>
-                {execProv.parameters_applied && Object.keys(execProv.parameters_applied).length > 0 ? (
+                {recordedExec?.parameters_applied && Object.keys(recordedExec.parameters_applied).length > 0 ? (
                   <div className="grid grid-cols-2 gap-2 font-mono text-[11px] text-slate-300">
-                    {Object.entries(execProv.parameters_applied).map(([k, v]) => (
+                    {Object.entries(recordedExec.parameters_applied).map(([k, v]) => (
                       <div key={k} className="p-1.5 rounded bg-cosmos-900 border border-cosmos-800/80">
                         <span className="text-slate-400">{k}:</span> <span className="text-amber-300 font-bold">{String(v)}</span>
                       </div>
@@ -429,7 +477,7 @@ export const ProvenanceModal: React.FC<ProvenanceModalProps> = ({
                   </div>
                 ) : (
                   <p className="text-slate-400 text-[11px] italic">
-                    No active slider overrides applied. Displaying calibrated reference baseline.
+                    {recordedExec ? 'No active slider overrides applied.' : 'Execution parameters not recorded.'}
                   </p>
                 )}
               </div>
