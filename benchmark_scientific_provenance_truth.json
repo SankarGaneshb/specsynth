@@ -1,6 +1,6 @@
 {
-  "timestamp_utc": "2026-11-28T18:28:10.401607+00:00",
-  "commit_sha": "899c70573ed9e6d361e78cf68c878fc10c21c00f",
+  "timestamp_utc": "2026-11-30T07:54:27.328475+00:00",
+  "commit_sha": "721086fd7adfd95eb17d930da10238b81dada9c6",
   "milestone": "P1 / Issue #33",
   "overall_status": "ALL_PASSED",
   "passed_criteria": 7,
@@ -36,6 +36,8 @@
           "expected_sha256",
           "manifest_path",
           "parent_provenance",
+          "source_identity",
+          "scientific_validation",
           "version",
           "is_verified"
         ],

@@ -1,6 +1,6 @@
 {
   "baseline_sha": "8e36648d7bad3959cdd8ed32c0232f0370fec461",
-  "tested_commit_sha": "899c70573ed9e6d361e78cf68c878fc10c21c00f",
+  "tested_commit_sha": "721086fd7adfd95eb17d930da10238b81dada9c6",
   "tested_branch": "main",
   "is_shallow_clone": false,
   "status": "CONFORMANT",
@@ -17,6 +17,7 @@
     "specsynth/contracts/galaxy3d.py",
     "specsynth/contracts/mcp.py",
     "specsynth/contracts/photometry.py",
+    "specsynth/contracts/result.py",
     "specsynth/contracts/simulation.py",
     "specsynth/contracts/ssp.py",
     "specsynth/core.py",
@@ -73,7 +74,7 @@
     {
       "file_path": "specsynth/contracts/__init__.py",
       "change_type": "M",
-      "lines_added": 41,
+      "lines_added": 67,
       "lines_deleted": 0,
       "milestone": "P0",
       "issue": "#14",
@@ -82,7 +83,7 @@
     {
       "file_path": "specsynth/contracts/data_mode.py",
       "change_type": "A",
-      "lines_added": 718,
+      "lines_added": 953,
       "lines_deleted": 0,
       "milestone": "P5",
       "issue": "#32",
@@ -125,6 +126,15 @@
       "feature": "Canonical SyntheticObservationContract and PhotometryPointContract (v1.0.0)"
     },
     {
+      "file_path": "specsynth/contracts/result.py",
+      "change_type": "A",
+      "lines_added": 327,
+      "lines_deleted": 0,
+      "milestone": "P5",
+      "issue": "#35",
+      "feature": "Canonical Scientific Result Contract and Researcher Diagnostics/Remediation (v1.0.0)"
+    },
+    {
       "file_path": "specsynth/core.py",
       "change_type": "M",
       "lines_added": 14,
@@ -163,7 +173,7 @@
     {
       "file_path": "specsynth/governance/baseline_verifier.py",
       "change_type": "A",
-      "lines_added": 416,
+      "lines_added": 421,
       "lines_deleted": 0,
       "milestone": "P6",
       "issue": "#29",
@@ -181,7 +191,7 @@
     {
       "file_path": "specsynth/mcp/server.py",
       "change_type": "M",
-      "lines_added": 696,
+      "lines_added": 697,
       "lines_deleted": 120,
       "milestone": "P4",
       "issue": "#18",
@@ -234,11 +244,11 @@
     "examples/external_engine_plugin/run_external_workflow.py",
     "examples/external_engine_plugin/run_genuine_external_workflow.py"
   ],
-  "diagnostic_summary": "P0 Frozen Baseline Verification: CONFORMANT. All 21 modified core files are documented under authorized roadmap milestones. External adapter plugin files (7 files) are strictly isolated.",
+  "diagnostic_summary": "P0 Frozen Baseline Verification: CONFORMANT. All 22 modified core files are documented under authorized roadmap milestones. External adapter plugin files (7 files) are strictly isolated.",
   "environment": {
     "os_platform": "Windows-11-10.0.26300-SP0",
     "python_version": "3.13.1",
     "git_available": true
   },
-  "timestamp_utc": "2026-11-28T18:28:13Z"
+  "timestamp_utc": "2026-11-30T07:54:30Z"
 }
