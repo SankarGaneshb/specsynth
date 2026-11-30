@@ -189,3 +189,38 @@ Report counts with their denominator and scope. Never report a percentage if the
 ## 11. Snapshot disclaimer
 
 This document is a project-management and evidence-governance instrument. Its qualitative statuses are an initial reviewer assessment, not an exhaustive audit, scientific certification, endorsement of every repository claim or guarantee of correctness. Update each row only when new, traceable evidence supports the change.
+
+
+## 12. Review update — 2026-11-30
+
+**Review type:** source-level review of selected current `main` files and open issue inventory. This update is not a full repository audit and no tests or CI were executed as part of the review.
+
+**Reviewed source snapshots:**
+- `specsynth/contracts/data_mode.py` — blob `3c5a0d34794fc52e54bbef65bb619401b892413f`
+- `specsynth/contracts/__init__.py` — blob `1dca07f6acea896594ec30071561653c69e3c5c7`
+- `perandam-psi/mcp_server.mjs` — blob `79e18a04860550ad86faa33e8fb0ca80327e2868`
+- `perandam-psi/src/components/ProvenanceModal.tsx` — blob `9751c6650f596a5d85e05cb7cd47c731a6bc8e60`
+
+### Revised evidence assessment
+
+| Dimension / gate | 2026-11-30 assessment | Change from 2026-11-28 |
+|---|---|---|
+| 8 — Source and execution provenance | In progress; E2 implementation inspected, E3 only for previously reported selected tests; no E4. G1 remains OPEN. | Additional source-level defects confirmed: provenance-promoting `DataMode.from_str` aliases (`real`, `tng`, `snapshot`, etc.), mutable/exported Python registry, caller-overridable Node registry, and legacy cutout helper's hardcoded TNG-100-1 / snapshot 99 / subhalo 424601 success message without checking those expected values against the verified manifest. |
+| 11 — Node.js MCP and cross-runtime parity | In progress; selected fixtures only; full HDF5/interface parity not established. | Confirmed Node checks HDF5 magic bytes only, exports the trust registry, and accepts `registryOverride`; linked WebGL metadata absence can be silently skipped. |
+| 12 — PerandamΨ integrated research environment | Implemented with selected lifecycle tests; provenance display correctness remains E2/incomplete. G4 remains OPEN. | Reconfirmed modal fallback synthesis, cached-reference default, verification inference from a status string, synthetic execution timestamp/endpoint/latency and hardcoded descriptions. |
+| G1 — Data authenticity | **OPEN** | Mutable trust configuration, unanchored manifest authenticity, HDF5 fail-open/incomplete inspection and identity-promoting aliases remain. |
+| G4 — Interface integrity | **OPEN** | Provenance modal still manufactures facts; end-to-end API/MCP/UI/export parity remains unproven. |
+| G2 — Scientific correctness | No change; comprehensive independent validation not established. | Provenance remediation findings do not constitute scientific validation. |
+| G3 — Reproducibility | No change; clean-environment end-to-end reproduction not established. | No new reproduction evidence reviewed. |
+| G5 — Independent review | Not established. | This review is not qualified external astrophysical validation. |
+| G6 — Release readiness | Not ready to claim scientific validation. | G1 and G4 remain open; no gate is waived by implementation progress. |
+
+### New tracking relationship
+
+- [Issue #33](https://github.com/SankarGaneshb/specsynth/issues/33) remains the implementation-remediation item for the concrete trust, verification, UI and parity defects.
+- [Issue #35](https://github.com/SankarGaneshb/specsynth/issues/35) defines the complementary canonical Scientific Result Contract and evidence model. It is a new design work item identified after checking the existing open issue inventory. It does not replace or close #33.
+- Existing roadmap and governance items #14, #15, #18, #19 and #22 remain the architectural, scientific-engine, MCP, integrated research-environment and independent-review authorities. No duplicate issue was created for work already covered there.
+
+### Review limitations
+
+This assessment inspected only the source files and issue records listed above. It did not inspect every contract, adapter, API route, export path, workflow or consumer; did not execute tests or CI; and does not establish scientific validity. Treat this as a focused delta review, not a complete certification.
