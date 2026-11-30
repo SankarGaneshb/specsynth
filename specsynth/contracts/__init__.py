@@ -28,6 +28,7 @@ from specsynth.contracts.data_mode import (
     verify_simulation_cutout_manifest,
 )
 from specsynth.contracts.result import (
+    ApprovalContext,
     DiagnosticCategory,
     DiagnosticFinding,
     RemediationProposal,
@@ -35,6 +36,7 @@ from specsynth.contracts.result import (
     ResultUncertainty,
     ScientificResultContract,
     compute_canonical_payload_sha256,
+    compute_result_contract_sha256,
 )
 from specsynth.contracts.evolution import (
     EvolutionaryTrackContract,
@@ -80,12 +82,14 @@ __all__ = [
     "resolve_source_identity",
     "resolve_trusted_manifest",
     "ScientificResultContract",
+    "ApprovalContext",
     "DiagnosticCategory",
     "DiagnosticFinding",
     "RemediationProposal",
     "ResultUncertainty",
     "ReproducibilityRecord",
     "compute_canonical_payload_sha256",
+    "compute_result_contract_sha256",
     "propagate_mode",
     "classify_source_data_mode",
     "validate_source_provenance_evidence",

@@ -105,16 +105,16 @@ class DataMode(str, Enum):
         )
 
     def is_empirical_science(self) -> bool:
-        """True if this mode represents genuine empirical simulation or live scientific synthesis."""
-        return self in (DataMode.SIMULATION_DERIVED, DataMode.LIVE_COMPUTATION)
+        """True if this mode represents genuine empirical simulation data (F-04: excludes execution modes)."""
+        return self == DataMode.SIMULATION_DERIVED
 
     def is_mock_or_demo(self) -> bool:
         """True if this data represents an analytical mock or illustrative demo."""
         return self in (DataMode.ANALYTICAL_MOCK, DataMode.ILLUSTRATIVE_DEMO, DataMode.UNKNOWN_UNVERIFIED)
 
     def is_verified_scientific(self) -> bool:
-        """True if this data mode represents an authorized, verified scientific product."""
-        return self in (DataMode.SIMULATION_DERIVED, DataMode.CACHED_REFERENCE, DataMode.LIVE_COMPUTATION)
+        """True if this data mode represents an authorized, verified scientific source (F-04: excludes execution modes)."""
+        return self in (DataMode.SIMULATION_DERIVED, DataMode.CACHED_REFERENCE)
 
 
 class ExecutionMode(str, Enum):
@@ -198,8 +198,8 @@ class SourceIdentityRecord:
         return asdict(self)
 
 
-SOURCE_IDENTITY_CATALOG: MappingProxyType[str, dict[str, Any]] = MappingProxyType({
-    "illustristng_tng100_1": {
+SOURCE_IDENTITY_CATALOG: MappingProxyType[str, MappingProxyType[str, Any]] = MappingProxyType({
+    "illustristng_tng100_1": MappingProxyType({
         "canonical_family": "IllustrisTNG",
         "canonical_suite": "TNG100-1",
         "aliases": ("illustristng", "illustristng-100-1", "tng100-1", "tng100", "tng-100", "tng_100", "tng"),
@@ -207,8 +207,8 @@ SOURCE_IDENTITY_CATALOG: MappingProxyType[str, dict[str, Any]] = MappingProxyTyp
         "citation": "Nelson et al. (2019), Computational Astrophysics and Cosmology, 6, 2",
         "release_notes_url": "https://www.tng-project.org/data/docs/background/",
         "troubleshooting_url": "https://www.tng-project.org/data/docs/faq/",
-    },
-    "illustristng_tng300_1": {
+    }),
+    "illustristng_tng300_1": MappingProxyType({
         "canonical_family": "IllustrisTNG",
         "canonical_suite": "TNG300-1",
         "aliases": ("illustristng-300-1", "tng300-1", "tng300"),
@@ -216,8 +216,8 @@ SOURCE_IDENTITY_CATALOG: MappingProxyType[str, dict[str, Any]] = MappingProxyTyp
         "citation": "Nelson et al. (2019), Computational Astrophysics and Cosmology, 6, 2",
         "release_notes_url": "https://www.tng-project.org/data/docs/background/",
         "troubleshooting_url": "https://www.tng-project.org/data/docs/faq/",
-    },
-    "eagle_refl0100n1504": {
+    }),
+    "eagle_refl0100n1504": MappingProxyType({
         "canonical_family": "EAGLE",
         "canonical_suite": "RefL0100N1504",
         "aliases": ("eagle", "eagle-ref", "refl0100n1504", "eagle_refl0100n1504"),
@@ -225,8 +225,8 @@ SOURCE_IDENTITY_CATALOG: MappingProxyType[str, dict[str, Any]] = MappingProxyTyp
         "citation": "Schaye et al. (2015), MNRAS, 446, 521; McAlpine et al. (2016), Astronomy and Computing, 15, 72",
         "release_notes_url": "https://icc.dur.ac.uk/Eagle/database.php",
         "troubleshooting_url": "https://icc.dur.ac.uk/Eagle/faq.php",
-    },
-    "fire2_m12": {
+    }),
+    "fire2_m12": MappingProxyType({
         "canonical_family": "FIRE-2",
         "canonical_suite": "Latte / m12",
         "aliases": ("fire", "fire2", "fire-2", "m12i"),
@@ -234,7 +234,7 @@ SOURCE_IDENTITY_CATALOG: MappingProxyType[str, dict[str, Any]] = MappingProxyTyp
         "citation": "Wetzel et al. (2023), ApJS, 265, 44",
         "release_notes_url": "https://fire.northwestern.edu/data/",
         "troubleshooting_url": "https://fire.northwestern.edu/data/",
-    },
+    }),
 })
 
 
@@ -840,20 +840,74 @@ def verify_simulation_asset(
                             f"HDF5 dataset verification failed: expected dataset '{ds}' missing in {file_path}",
                             manifest_data,
                         )
-                # Verify particle counts if declared in manifest
+                # F-07: Verify ALL declared particle counts (star, gas, dark_matter)
                 expected_particles = manifest_data.get("particle_counts", {})
-                if "star" in expected_particles and "PartType4/Coordinates" in h5:
-                    count_star = len(h5["PartType4/Coordinates"])
-                    if count_star != expected_particles["star"]:
-                        return (
-                            VerificationStatus.INVALID,
-                            f"Particle count mismatch: PartType4 has {count_star} particles, manifest declares {expected_particles['star']}",
-                            manifest_data,
-                        )
+                particle_dataset_map = {
+                    "gas": "PartType0/Coordinates",
+                    "dark_matter": "PartType1/Coordinates",
+                    "star": "PartType4/Coordinates",
+                }
+                for p_type, ds_name in particle_dataset_map.items():
+                    if p_type in expected_particles:
+                        if ds_name not in h5:
+                            return (
+                                VerificationStatus.INVALID,
+                                f"HDF5 dataset verification failed: '{ds_name}' missing for declared '{p_type}' particle count",
+                                manifest_data,
+                            )
+                        actual_cnt = len(h5[ds_name])
+                        if actual_cnt != expected_particles[p_type]:
+                            return (
+                                VerificationStatus.INVALID,
+                                f"Particle count mismatch: {ds_name} ({p_type}) has {actual_cnt} particles, manifest declares {expected_particles[p_type]}",
+                                manifest_data,
+                            )
         except Exception as exc:
             return (
                 VerificationStatus.INVALID,
                 f"HDF5 inspection error on {file_path}: {exc}",
+                manifest_data,
+            )
+
+    # F-05: Mandatory linked-asset verification (identical to Node verifySimulationAsset)
+    linked_files = manifest_data.get("linked_files", {})
+    webgl_rel = linked_files.get("webgl_json") if isinstance(linked_files, dict) else None
+    if webgl_rel:
+        expected_webgl_sha = checksums.get("webgl_json_sha256")
+        if not expected_webgl_sha:
+            return (
+                VerificationStatus.INVALID,
+                f"Linked asset 'webgl_json' declared in '{resolved_manifest_path.name}' without mandatory 'webgl_json_sha256' checksum.",
+                manifest_data,
+            )
+        webgl_path = (REPO_ROOT / webgl_rel).resolve()
+        if not webgl_path.exists():
+            return (
+                VerificationStatus.INVALID,
+                f"Linked WebGL JSON asset missing on disk: {webgl_rel}",
+                manifest_data,
+            )
+        actual_webgl_sha = compute_file_sha256(str(webgl_path))
+        if actual_webgl_sha.lower() != expected_webgl_sha.lower():
+            return (
+                VerificationStatus.INVALID,
+                f"Linked WebGL JSON checksum mismatch: {actual_webgl_sha} != {expected_webgl_sha}",
+                manifest_data,
+            )
+        try:
+            with open(webgl_path, "r", encoding="utf-8") as wf:
+                webgl_data = json.load(wf)
+            w_subhalo = (webgl_data.get("provenance") or {}).get("subhalo_id")
+            if w_subhalo is None or int(w_subhalo) != int(subhalo_id):
+                return (
+                    VerificationStatus.INVALID,
+                    f"Source metadata mismatch: webgl_json subhalo_id {w_subhalo} != manifest {subhalo_id}",
+                    manifest_data,
+                )
+        except (json.JSONDecodeError, OSError, ValueError) as exc:
+            return (
+                VerificationStatus.INVALID,
+                f"Linked WebGL JSON inspection error on {webgl_rel}: {exc}",
                 manifest_data,
             )
 
@@ -892,26 +946,64 @@ def verify_simulation_asset(
                 manifest_data,
             )
 
-    # Store resolved path in return dict
+    # F-06: Evaluate independent out-of-band trust anchor if configured
+    manifest_sha = _compute_normalized_manifest_sha256(resolved_manifest_path)
+    anchor_status, anchor_detail = verify_external_trust_anchor(resolved_manifest_path, manifest_sha)
+    if anchor_status == "anchor_mismatch":
+        return (
+            VerificationStatus.INVALID,
+            f"External trust-anchor mismatch: {anchor_detail}",
+            manifest_data,
+        )
+
+    # Store resolved path and trust-anchor status in return dict
     manifest_data["_manifest_path"] = str(resolved_manifest_path)
+    manifest_data["_trust_anchor_status"] = anchor_status
+    manifest_data["_trust_anchor_detail"] = anchor_detail
 
     return (
         VerificationStatus.VERIFIED,
-        f"Cryptographic SHA-256 verified ({actual_sha}) matching trusted manifest '{resolved_manifest_path.name}' ({sim_name} Snap {snap} Subhalo {subhalo_id}).",
+        f"Cryptographic SHA-256 verified ({actual_sha}) matching trusted manifest '{resolved_manifest_path.name}' ({sim_name} Snap {snap} Subhalo {subhalo_id}) [trust_anchor={anchor_status}].",
         manifest_data,
+    )
+
+
+def verify_external_trust_anchor(
+    manifest_path: Path,
+    manifest_sha256: str,
+) -> tuple[str, str]:
+    """
+    F-06: Verify an optional out-of-band trust anchor (environment-supplied SHA-256 allowlist
+    via SPECSYNTH_TRUST_ANCHOR_SHA256). When no external anchor is configured, explicitly
+    reports 'repo_pinned_only' rather than claiming independent external authentication.
+    """
+    ext_anchor = os.environ.get("SPECSYNTH_TRUST_ANCHOR_SHA256", "").strip()
+    if not ext_anchor:
+        return (
+            "repo_pinned_only",
+            "Manifest digest is pinned in repository code; no out-of-band external trust anchor configured.",
+        )
+    allowed = {tok.strip().lower() for tok in ext_anchor.split(",") if tok.strip()}
+    if manifest_sha256.lower() in allowed:
+        return (
+            "externally_authenticated",
+            f"Manifest SHA-256 '{manifest_sha256}' matched out-of-band SPECSYNTH_TRUST_ANCHOR_SHA256.",
+        )
+    return (
+        "anchor_mismatch",
+        f"Manifest '{manifest_path.name}' SHA-256 '{manifest_sha256}' not in SPECSYNTH_TRUST_ANCHOR_SHA256.",
     )
 
 
 def verify_simulation_cutout_manifest(
     file_path: str,
     expected_sha256: Optional[str] = None,
-    expected_snapshot: int = 99,
-    expected_subhalo_id: int = 424601,
+    expected_snapshot: Optional[int] = None,
+    expected_subhalo_id: Optional[int] = None,
 ) -> tuple[VerificationStatus, str]:
     """
     Independently verify actual simulation cutout file against trusted on-disk manifest.
-    Enforces Rule 1 & #37: Validates expected_sha256, expected_snapshot, and expected_subhalo_id
-    against the verified manifest rather than reporting hardcoded identity claims.
+    Enforces Rule 1, #37 & F-09: No TNG-specific default snapshot/subhalo assumptions.
     """
     status, msg, manifest = verify_simulation_asset(file_path)
     if status != VerificationStatus.VERIFIED:
@@ -922,12 +1014,12 @@ def verify_simulation_cutout_manifest(
     m_snap = int(sim["snapshot"])
     m_subhalo = int(sim["subhalo_id"])
 
-    if int(expected_snapshot) != m_snap:
+    if expected_snapshot is not None and int(expected_snapshot) != m_snap:
         return (
             VerificationStatus.INVALID,
             f"Snapshot mismatch: expected snapshot {expected_snapshot} != verified manifest snapshot {m_snap}",
         )
-    if int(expected_subhalo_id) != m_subhalo:
+    if expected_subhalo_id is not None and int(expected_subhalo_id) != m_subhalo:
         return (
             VerificationStatus.INVALID,
             f"Subhalo mismatch: expected subhalo_id {expected_subhalo_id} != verified manifest subhalo_id {m_subhalo}",
@@ -1051,15 +1143,15 @@ def validate_source_provenance_evidence(data_mode: str | DataMode, provenance: O
 
 def classify_source_data_mode(
     is_simulation: bool = False,
-    is_live_backend: bool = False,
     is_cached_catalog: bool = False,
     is_procedural_mock: bool = False,
 ) -> DataMode:
-    """Classify data mode based on provenance flags."""
+    """
+    Classify source data mode based strictly on source origin (F-04).
+    Execution mode (e.g. live backend) is independent and never alters source classification.
+    """
     if is_simulation:
         return DataMode.SIMULATION_DERIVED
-    if is_live_backend:
-        return DataMode.LIVE_COMPUTATION
     if is_cached_catalog:
         return DataMode.CACHED_REFERENCE
     if is_procedural_mock:

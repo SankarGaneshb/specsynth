@@ -11,6 +11,7 @@ from __future__ import annotations
 import pytest
 
 from specsynth.contracts import (
+    ApprovalContext,
     DataMode,
     DiagnosticCategory,
     DiagnosticFinding,
@@ -127,23 +128,96 @@ def test_scientific_result_contract_and_guided_remediation():
 
     # Unusual scientific result is automatically flagged as discovery candidate, NOT an error
     assert unusual.is_discovery_candidate is True
-    assert res.output_sha256 is not None
+    assert res.payload_sha256 is not None
+    assert res.result_contract_sha256 is not None
+    assert res.payload_sha256 != res.result_contract_sha256
     serialized = res.to_dict()
     assert serialized["dimensions"]["1_source_identity"]["canonical_family"] == "EAGLE"
     assert serialized["dimensions"]["2_source_verification"] == "declared"
     assert serialized["dimensions"]["5_scientific_validation"] == "not_assessed"
     assert serialized["uncertainty"]["status"] == "not_estimated"
 
-    # Guided remediation requires approval & preserves original result SHA-256 + history
-    reproduced = res.approve_and_reproduce(
+    # F-03: Result & nested payload/methods are immutable; unsupported mutable values rejected
+    from dataclasses import FrozenInstanceError
+    with pytest.raises(FrozenInstanceError):
+        res.payload_sha256 = "0" * 64  # type: ignore[misc]
+    with pytest.raises(TypeError):
+        res.payload["jwst_f200w"] = 99.0  # type: ignore[index]
+    with pytest.raises(TypeError):
+        res.methods_config["ssp_model"] = "tampered"  # type: ignore[index]
+    with pytest.raises(TypeError, match="Unsupported provenance metadata value type"):
+        ScientificResultContract(
+            result_id="res_bad",
+            quantity_name="phot",
+            physical_units="AB mag",
+            source_provenance=src,
+            execution_provenance=exe,
+            payload={"raw": bytearray(b"abc")},
+        )
+
+    # F-03: Tampered payload/contract digest raises ValueError
+    with pytest.raises(ValueError, match="Payload integrity mismatch"):
+        ScientificResultContract(
+            result_id="res_tamper_1",
+            quantity_name="phot",
+            physical_units="AB mag",
+            source_provenance=src,
+            execution_provenance=exe,
+            payload={"jwst_f200w": 24.5},
+            payload_sha256="0" * 64,
+        )
+    with pytest.raises(ValueError, match="Result-contract integrity mismatch"):
+        ScientificResultContract(
+            result_id="res_tamper_2",
+            quantity_name="phot",
+            physical_units="AB mag",
+            source_provenance=src,
+            execution_provenance=exe,
+            payload={"jwst_f200w": 24.5},
+            result_contract_sha256="0" * 64,
+        )
+
+    # F-10: Contradictory scientific_validation between SourceProvenance and Result raises ValueError
+    with pytest.raises(ValueError, match="F-10 Consistency Violation"):
+        ScientificResultContract(
+            result_id="res_inconsistent",
+            quantity_name="phot",
+            physical_units="AB mag",
+            source_provenance=src,
+            execution_provenance=exe,
+            payload={"jwst_f200w": 24.5},
+            scientific_validation=ScientificValidationStatus.INDEPENDENTLY_VALIDATED,
+        )
+
+    # F-02: Reproducing a PENDING proposal MUST fail
+    with pytest.raises(ValueError, match="F-02 Violation.*must be explicitly approved"):
+        res.reproduce_from_proposal(
+            proposal_id="prop_z_01",
+            new_payload={"jwst_f200w": 24.42},
+            new_execution_provenance=exe,
+        )
+
+    # F-02: Approval requires explicit ApprovalContext (empty actor_id/auth_mechanism rejected)
+    with pytest.raises(ValueError, match="actor_id"):
+        ApprovalContext(actor_id="", auth_mechanism="oidc")
+    with pytest.raises(ValueError, match="auth_mechanism"):
+        ApprovalContext(actor_id="dr_sankar", auth_mechanism="")
+
+    # Step 5: Explicit approval returns updated contract while preserving original res untouched
+    ctx = ApprovalContext(actor_id="dr_sankar", auth_mechanism="github_sso", rationale="Switch to BPASS high-Z grid")
+    approved_res = res.approve_proposal("prop_z_01", ctx)
+    assert res.remediation_proposals[0].approval_status == "pending"
+    assert approved_res.remediation_proposals[0].approval_status == "approved"
+    assert approved_res.remediation_proposals[0].approved_by == "dr_sankar"
+    assert approved_res.remediation_proposals[0].auth_mechanism == "github_sso"
+
+    # Step 6: Reproduce from explicitly approved proposal
+    reproduced = approved_res.reproduce_from_proposal(
         proposal_id="prop_z_01",
         new_payload={"jwst_f200w": 24.42, "jwst_f444w": 23.05},
         new_execution_provenance=exe,
-        researcher_id="dr_sankar",
     )
-    assert proposal.approval_status == "approved"
-    assert proposal.approved_by == "dr_sankar"
-    assert reproduced.reproducibility.parent_result_sha256 == res.output_sha256
+    assert reproduced.reproducibility.parent_result_sha256 == approved_res.result_contract_sha256
     assert len(reproduced.reproducibility.remediation_history) == 1
-    assert reproduced.reproducibility.remediation_history[0]["parent_output_sha256"] == res.output_sha256
+    assert reproduced.reproducibility.remediation_history[0]["parent_payload_sha256"] == approved_res.payload_sha256
     assert reproduced.methods_config["ssp_model"] == "bpass_v2.2"

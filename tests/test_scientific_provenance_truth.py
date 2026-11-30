@@ -358,6 +358,44 @@ def test_issue_36_37_38_hardening(monkeypatch):
         assert "h5py is unavailable" in msg_noh5
 
 
+def test_findings_f04_to_f09_hardening(tmp_path, monkeypatch):
+    """Verify F-04 (source/exec separation), F-05 (linked assets), F-06 (trust anchor), F-08 (deep-frozen catalog), F-09 (no TNG defaults)."""
+    import inspect
+    import specsynth.contracts.data_mode as dm
+
+    # F-04: classify_source_data_mode never returns LIVE_COMPUTATION; is_empirical_science/is_verified_scientific exclude it
+    assert dm.classify_source_data_mode(is_simulation=False, is_cached_catalog=False, is_procedural_mock=False) == DataMode.ILLUSTRATIVE_DEMO
+    assert DataMode.LIVE_COMPUTATION.is_empirical_science() is False
+    assert DataMode.LIVE_COMPUTATION.is_verified_scientific() is False
+
+    # F-06: Trust anchor reports repo_pinned_only by default and externally_authenticated when env anchor matches
+    if os.path.exists(TNG_REAL_CUTOUT):
+        st, _, mdata = verify_simulation_asset(TNG_REAL_CUTOUT, TNG_REAL_MANIFEST)
+        assert st == VerificationStatus.VERIFIED
+        assert mdata["_trust_anchor_status"] == "repo_pinned_only"
+
+        manifest_sha = dm._compute_normalized_manifest_sha256(dm.Path(TNG_REAL_MANIFEST).resolve())
+        monkeypatch.setenv("SPECSYNTH_TRUST_ANCHOR_SHA256", manifest_sha)
+        st_ext, _, mdata_ext = verify_simulation_asset(TNG_REAL_CUTOUT, TNG_REAL_MANIFEST)
+        assert st_ext == VerificationStatus.VERIFIED
+        assert mdata_ext["_trust_anchor_status"] == "externally_authenticated"
+
+        monkeypatch.setenv("SPECSYNTH_TRUST_ANCHOR_SHA256", "0" * 64)
+        st_bad, msg_bad, _ = verify_simulation_asset(TNG_REAL_CUTOUT, TNG_REAL_MANIFEST)
+        assert st_bad == VerificationStatus.INVALID
+        assert "External trust-anchor mismatch" in msg_bad
+        monkeypatch.delenv("SPECSYNTH_TRUST_ANCHOR_SHA256", raising=False)
+
+    # F-08: Nested dicts inside SOURCE_IDENTITY_CATALOG are immutable
+    with pytest.raises(TypeError):
+        dm.SOURCE_IDENTITY_CATALOG["illustristng_tng100_1"]["canonical_family"] = "Tampered"  # type: ignore[index]
+
+    # F-09: verify_simulation_cutout_manifest has no TNG-specific snapshot=99 / subhalo_id=424601 defaults
+    sig = inspect.signature(verify_simulation_cutout_manifest)
+    assert sig.parameters["expected_snapshot"].default is None
+    assert sig.parameters["expected_subhalo_id"].default is None
+
+
 def test_rule_1_operative_factory_verification():
     """Rule 1: Verified state emerges only from an active operation against the on-disk asset."""
     if not os.path.exists(TNG_REAL_CUTOUT):
@@ -431,9 +469,9 @@ def test_non_promotion_invariants_fail_closed():
     with pytest.raises(ValueError, match="Non-promotion invariant violation"):
         propagate_mode(DataMode.ANALYTICAL_MOCK, DataMode.SIMULATION_DERIVED)
 
-    # illustrative_demo cannot become live_computation
+    # illustrative_demo cannot become simulation_derived
     with pytest.raises(ValueError, match="Non-promotion invariant violation"):
-        propagate_mode(DataMode.ILLUSTRATIVE_DEMO, DataMode.LIVE_COMPUTATION)
+        propagate_mode(DataMode.ILLUSTRATIVE_DEMO, DataMode.SIMULATION_DERIVED)
 
     # unknown_unverified cannot become simulation_derived
     with pytest.raises(ValueError, match="Non-promotion invariant violation"):

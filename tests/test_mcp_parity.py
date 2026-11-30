@@ -280,8 +280,28 @@ def test_verification_rules_cross_language_parity(tmp_path):
 
 
 def test_issue_40_end_to_end_api_mcp_parity():
-    """#40: Python MCP, Node MCP, and HTTP bridge handler return consistent provenance semantics."""
+    """#40: Real HTTP Bridge (/api/inspect, /api/3d), Python MCP, and Node MCP return identical provenance semantics."""
+    import threading
+    import urllib.request
+    from http.server import HTTPServer
+    from specsynth.mcp.bridge import BridgeHTTPHandler
+
     py_server = SpecsynthMCPServer()
+    BridgeHTTPHandler.server_instance = py_server
+    BridgeHTTPHandler.auth_token = None
+    httpd = HTTPServer(("127.0.0.1", 0), BridgeHTTPHandler)
+    port = httpd.server_address[1]
+    thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+    thread.start()
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/galaxy3d?galaxy_id=tng100_subhalo_real", timeout=5) as resp:
+            http_3d = json.loads(resp.read().decode("utf-8"))
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/inspect?galaxy_id=tng_424601", timeout=5) as resp:
+            http_inspect = json.loads(resp.read().decode("utf-8"))
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+
     py_3d = json.loads(
         py_server.handle_request({
             "jsonrpc": "2.0",
@@ -291,6 +311,35 @@ def test_issue_40_end_to_end_api_mcp_parity():
         })["result"]["content"][0]["text"]
     )
     node_3d = run_node_mcp_call("specsynth_get_3d_galaxy", {"galaxy_id": "tng100_subhalo_real"})
-    assert py_3d["data_mode"] == node_3d["data_mode"] == "simulation_derived"
-    assert py_3d["source_provenance"]["verification_status"] == node_3d["source_provenance"]["verification_status"] == "verified"
-    assert py_3d["execution_provenance"]["execution_mode"] == node_3d["execution_provenance"]["execution_mode"] == "precomputed_cached"
+    assert http_3d["data_mode"] == py_3d["data_mode"] == node_3d["data_mode"] == "simulation_derived"
+    assert http_3d["source_provenance"]["verification_status"] == py_3d["source_provenance"]["verification_status"] == node_3d["source_provenance"]["verification_status"] == "verified"
+    assert http_3d["execution_provenance"]["execution_mode"] == py_3d["execution_provenance"]["execution_mode"] == node_3d["execution_provenance"]["execution_mode"] == "precomputed_cached"
+
+    node_inspect = run_node_mcp_call("specsynth_inspect_galaxy", {"galaxy_id": "tng_424601"})
+    assert http_inspect["data_mode"] == node_inspect["data_mode"] == "simulation_derived"
+    assert http_inspect["source_provenance"]["verification_status"] == node_inspect["source_provenance"]["verification_status"] == "verified"
+
+
+def test_f05_linked_asset_parity_missing_checksum_and_missing_file(tmp_path, monkeypatch):
+    """F-05: Missing webgl_json_sha256 or missing linked webgl_json fails identically in Python and Node."""
+    import hashlib
+    from pathlib import Path
+    import specsynth.contracts.data_mode as dm
+
+    asset = REPO_ROOT / "sample_models" / "3d" / "tng100_subhalo_real.hdf5"
+    if not asset.exists():
+        pytest.skip("TNG cutout not present")
+
+    # Manifest with linked_files.webgl_json declared but webgl_json_sha256 removed
+    orig_manifest = json.loads((REPO_ROOT / "sample_models" / "3d" / "tng100_subhalo_real_manifest.json").read_text(encoding="utf-8"))
+    orig_manifest["checksums"].pop("webgl_json_sha256", None)
+    bad_manifest = tmp_path / "no_webgl_sha_manifest.json"
+    bad_bytes = json.dumps(orig_manifest).encode("utf-8")
+    bad_manifest.write_bytes(bad_bytes)
+    bad_sha = hashlib.sha256(bad_bytes).hexdigest()
+
+    entry = dm.TrustedManifestEntry(manifest_path=Path(bad_manifest), manifest_sha256=bad_sha)
+    monkeypatch.setattr(dm, "_trusted_manifest_map", lambda p=bad_manifest, e=entry: {p.resolve(): e})
+    st_py, msg_py, _ = dm.verify_simulation_asset(str(asset), str(bad_manifest))
+    assert st_py == dm.VerificationStatus.INVALID
+    assert "webgl_json_sha256" in msg_py

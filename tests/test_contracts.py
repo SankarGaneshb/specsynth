@@ -209,9 +209,10 @@ def test_data_mode_enum_and_propagation():
     assert DataMode.from_str("analytical_mock") == DataMode.ANALYTICAL_MOCK
     assert DataMode.from_str("illustrative_demo") == DataMode.ILLUSTRATIVE_DEMO
 
-    # Empirical vs mock classification
+    # Empirical vs mock classification (F-04: LIVE_COMPUTATION is an execution mode, not empirical source)
     assert DataMode.SIMULATION_DERIVED.is_empirical_science() is True
-    assert DataMode.LIVE_COMPUTATION.is_empirical_science() is True
+    assert DataMode.LIVE_COMPUTATION.is_empirical_science() is False
+    assert DataMode.LIVE_COMPUTATION.is_verified_scientific() is False
     assert DataMode.ANALYTICAL_MOCK.is_empirical_science() is False
     assert DataMode.ANALYTICAL_MOCK.is_mock_or_demo() is True
 
@@ -223,7 +224,7 @@ def test_data_mode_enum_and_propagation():
         propagate_mode(DataMode.ANALYTICAL_MOCK, DataMode.SIMULATION_DERIVED)
 
     with pytest.raises(ValueError, match="Non-promotion invariant violation"):
-        propagate_mode(DataMode.ILLUSTRATIVE_DEMO, DataMode.LIVE_COMPUTATION)
+        propagate_mode(DataMode.ILLUSTRATIVE_DEMO, DataMode.SIMULATION_DERIVED)
 
 
 def test_truth_in_labeling_procedural_cannot_be_simulation_derived():

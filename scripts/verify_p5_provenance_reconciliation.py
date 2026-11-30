@@ -60,7 +60,7 @@ def audit_milestone_p5() -> dict:
     
     # Category checks
     assert DataMode.SIMULATION_DERIVED.is_empirical_science() is True
-    assert DataMode.LIVE_COMPUTATION.is_empirical_science() is True
+    assert DataMode.LIVE_COMPUTATION.is_empirical_science() is False
     assert DataMode.ANALYTICAL_MOCK.is_mock_or_demo() is True
     assert DataMode.ILLUSTRATIVE_DEMO.is_mock_or_demo() is True
     

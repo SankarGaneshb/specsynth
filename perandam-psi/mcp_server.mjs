@@ -286,9 +286,17 @@ export function verifySimulationAsset(filePath, manifestPath) {
         fs.closeSync(fd);
       }
 
-      // Companion webgl_json is mandatory if declared in linked_files and must pass SHA-256 + subhalo check
+      // F-05: Companion webgl_json is mandatory if declared in linked_files and MUST have webgl_json_sha256
       const webglRel = manifest.linked_files?.webgl_json;
       if (webglRel) {
+        if (!checksums.webgl_json_sha256) {
+          return {
+            verified: false,
+            status: 'invalid',
+            error: `Linked asset 'webgl_json' declared in '${path.basename(resolvedManifestPath)}' without mandatory 'webgl_json_sha256' checksum.`,
+            manifest,
+          };
+        }
         const webglPath = path.resolve(REPO_ROOT, webglRel);
         if (!fs.existsSync(webglPath)) {
           return {
@@ -298,16 +306,14 @@ export function verifySimulationAsset(filePath, manifestPath) {
             manifest,
           };
         }
-        if (checksums.webgl_json_sha256) {
-          const actualWebglSha = computeFileSha256(webglPath);
-          if (actualWebglSha.toLowerCase() !== checksums.webgl_json_sha256.toLowerCase()) {
-            return {
-              verified: false,
-              status: 'invalid',
-              error: `Linked WebGL JSON checksum mismatch: ${actualWebglSha} != ${checksums.webgl_json_sha256}`,
-              manifest,
-            };
-          }
+        const actualWebglSha = computeFileSha256(webglPath);
+        if (actualWebglSha.toLowerCase() !== checksums.webgl_json_sha256.toLowerCase()) {
+          return {
+            verified: false,
+            status: 'invalid',
+            error: `Linked WebGL JSON checksum mismatch: ${actualWebglSha} != ${checksums.webgl_json_sha256}`,
+            manifest,
+          };
         }
         const webglData = JSON.parse(fs.readFileSync(webglPath, 'utf8'));
         if (webglData?.provenance?.subhalo_id === undefined || Number(webglData.provenance.subhalo_id) !== Number(subhaloId)) {
