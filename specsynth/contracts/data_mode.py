@@ -77,7 +77,6 @@ class DataMode(str, Enum):
     """Canonical data provenance / classification modes (Dimension 3)."""
     SIMULATION_DERIVED = "simulation_derived"
     CACHED_REFERENCE = "cached_reference"
-    LIVE_COMPUTATION = "live_computation"  # DEPRECATED: Legacy alias; use ExecutionMode.LIVE_BACKEND.
     ANALYTICAL_MOCK = "analytical_mock"
     ILLUSTRATIVE_DEMO = "illustrative_demo"
     OBSERVATIONAL = "observational"
@@ -90,10 +89,17 @@ class DataMode(str, Enum):
         Issue #38: Identity-promoting aliases ('tng', 'real', 'snapshot', 'simulation',
         'live', 'gemm', etc.) are strictly rejected so recognising a source name
         never promotes data into SIMULATION_DERIVED.
+        F-04: Deprecated 'live_computation' is explicitly rejected in favor of ExecutionMode.LIVE_BACKEND.
         """
         if isinstance(val, cls):
             return val
         s = str(val).strip().lower()
+        if s == "live_computation":
+            raise ValueError(
+                "F-04 Error: 'live_computation' is an execution mode, not a valid DataMode source classification. "
+                "Use ExecutionMode.LIVE_BACKEND for execution_provenance and an authentic source classification "
+                f"for DataMode: {[m.value for m in cls]}"
+            )
         for member in cls:
             if member.value == s:
                 return member
@@ -596,11 +602,11 @@ class SourceProvenance:
         )
 
 
-@dataclass
+@dataclass(frozen=True)
 class ExecutionProvenance:
     """
-    Structured, versioned specification of compute environment, engine, and parameters.
-    Binds results atomically to their computation environment.
+    Immutable, structured, versioned specification of compute environment, engine, and parameters.
+    Binds results atomically to their computation environment (F-03).
     """
     execution_mode: ExecutionMode
     engine: str
@@ -608,21 +614,35 @@ class ExecutionProvenance:
     endpoint: Optional[str] = None
     request_id: Optional[str] = None
     input_fingerprint: Optional[str] = None
-    parameters_applied: dict[str, Any] = field(default_factory=dict)
+    parameters_applied: Mapping[str, Any] = field(default_factory=lambda: MappingProxyType({}))
     latency_ms: Optional[float] = None
     timestamp_utc: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
     version: str = "1.0.0"
 
     def __post_init__(self) -> None:
         if isinstance(self.execution_mode, str):
-            self.execution_mode = ExecutionMode.from_str(self.execution_mode)
-        if not self.engine:
+            object.__setattr__(self, "execution_mode", ExecutionMode.from_str(self.execution_mode))
+        if not self.engine or not str(self.engine).strip():
             raise ValueError("engine must not be empty in ExecutionProvenance")
+        object.__setattr__(
+            self,
+            "parameters_applied",
+            _freeze_value(dict(self.parameters_applied or {})),
+        )
 
     def to_dict(self) -> dict[str, Any]:
-        d = asdict(self)
-        d["execution_mode"] = self.execution_mode.value
-        return d
+        return {
+            "execution_mode": self.execution_mode.value,
+            "engine": self.engine,
+            "engine_version": self.engine_version,
+            "endpoint": self.endpoint,
+            "request_id": self.request_id,
+            "input_fingerprint": self.input_fingerprint,
+            "parameters_applied": _unfreeze_value(self.parameters_applied),
+            "latency_ms": self.latency_ms,
+            "timestamp_utc": self.timestamp_utc,
+            "version": self.version,
+        }
 
 
 def compute_file_sha256(file_path: str) -> str:
@@ -1044,7 +1064,7 @@ def propagate_mode(source_mode: DataMode | str, requested_mode: Optional[DataMod
     Non-promotion invariant: A derived product cannot have higher scientific authority
     than its source. Specifically:
     - If source is ANALYTICAL_MOCK, ILLUSTRATIVE_DEMO, or UNKNOWN_UNVERIFIED,
-      the derived product CANNOT be promoted to SIMULATION_DERIVED or LIVE_COMPUTATION.
+      the derived product CANNOT be promoted to SIMULATION_DERIVED.
     """
     src = DataMode.from_str(source_mode)
     if requested_mode is None:

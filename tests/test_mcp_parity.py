@@ -343,3 +343,86 @@ def test_f05_linked_asset_parity_missing_checksum_and_missing_file(tmp_path, mon
     st_py, msg_py, _ = dm.verify_simulation_asset(str(asset), str(bad_manifest))
     assert st_py == dm.VerificationStatus.INVALID
     assert "webgl_json_sha256" in msg_py
+
+
+def test_f06_external_trust_anchor_cross_language_parity(monkeypatch):
+    """F-06: Python and Node enforce identical SPECSYNTH_TRUST_ANCHOR_SHA256 verification on HDF5 and JSON assets."""
+    import specsynth.contracts.data_mode as dm
+
+    assets = [
+        (
+            REPO_ROOT / "sample_models" / "3d" / "tng100_subhalo_real.hdf5",
+            REPO_ROOT / "sample_models" / "3d" / "tng100_subhalo_real_manifest.json",
+        ),
+        (
+            REPO_ROOT / "sample_models" / "evolution" / "tng100_subhalo_424601_sublink_tree.json",
+            REPO_ROOT / "sample_models" / "evolution" / "tng100_subhalo_424601_sublink_manifest.json",
+        ),
+    ]
+
+    def run_node_verify(file_arg: str, manifest_arg: str) -> dict:
+        script = (
+            "import { verifySimulationAsset } from './perandam-psi/mcp_server.mjs'; "
+            f"console.log(JSON.stringify(verifySimulationAsset({json.dumps(file_arg)}, {json.dumps(manifest_arg)})));"
+        )
+        res = subprocess.run(
+            ["node", "--input-type=module", "-e", script],
+            cwd=str(REPO_ROOT),
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        return json.loads(res.stdout.strip())
+
+    for asset_path, manifest_path in assets:
+        if not asset_path.exists() or not manifest_path.exists():
+            continue
+
+        # 1. Default (no external anchor) -> repo_pinned_only
+        monkeypatch.delenv("SPECSYNTH_TRUST_ANCHOR_SHA256", raising=False)
+        st_py0, _, m_py0 = dm.verify_simulation_asset(str(asset_path), str(manifest_path))
+        nd0 = run_node_verify(str(asset_path), str(manifest_path))
+        assert st_py0 == dm.VerificationStatus.VERIFIED
+        assert nd0["status"] == "verified"
+        assert m_py0["_trust_anchor_status"] == nd0["trust_anchor_status"] == "repo_pinned_only"
+
+        # 2. Matching external anchor -> externally_authenticated
+        manifest_sha = dm._compute_normalized_manifest_sha256(manifest_path.resolve())
+        monkeypatch.setenv("SPECSYNTH_TRUST_ANCHOR_SHA256", manifest_sha)
+        st_py1, _, m_py1 = dm.verify_simulation_asset(str(asset_path), str(manifest_path))
+        nd1 = run_node_verify(str(asset_path), str(manifest_path))
+        assert st_py1 == dm.VerificationStatus.VERIFIED
+        assert nd1["status"] == "verified"
+        assert m_py1["_trust_anchor_status"] == nd1["trust_anchor_status"] == "externally_authenticated"
+
+        # 3. Mismatched external anchor -> invalid in both
+        monkeypatch.setenv("SPECSYNTH_TRUST_ANCHOR_SHA256", "0" * 64)
+        st_py2, msg_py2, _ = dm.verify_simulation_asset(str(asset_path), str(manifest_path))
+        nd2 = run_node_verify(str(asset_path), str(manifest_path))
+        assert st_py2 == dm.VerificationStatus.INVALID
+        assert nd2["status"] == "invalid"
+        assert "External trust-anchor mismatch" in msg_py2
+        assert "External trust-anchor mismatch" in nd2["error"]
+
+    monkeypatch.delenv("SPECSYNTH_TRUST_ANCHOR_SHA256", raising=False)
+
+
+def test_f04_live_computation_rejected_cross_language_parity():
+    """F-04: Both Python and Node MCP servers reject data_mode='live_computation' fail-closed."""
+    py_server = SpecsynthMCPServer()
+    py_resp = py_server.handle_request({
+        "jsonrpc": "2.0",
+        "id": 99,
+        "method": "tools/call",
+        "params": {
+            "name": "specsynth_get_evolution_track",
+            "arguments": {"galaxy_id": "TNG-DISC-01", "data_mode": "live_computation"},
+        },
+    })
+    py_payload = json.loads(py_resp["result"]["content"][0]["text"])
+    nd_payload = run_node_mcp_call(
+        "specsynth_get_evolution_track",
+        {"galaxy_id": "TNG-DISC-01", "data_mode": "live_computation"},
+    )
+    assert "F-04 Error" in py_payload.get("error", "")
+    assert "F-04 Error" in nd_payload.get("error", "")

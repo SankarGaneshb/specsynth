@@ -28,7 +28,9 @@ from specsynth.contracts.data_mode import (
     verify_simulation_cutout_manifest,
 )
 from specsynth.contracts.result import (
+    ALLOWED_APPROVAL_AUTH_MECHANISMS,
     ApprovalContext,
+    ApprovalSessionVerifier,
     DiagnosticCategory,
     DiagnosticFinding,
     RemediationProposal,
@@ -82,7 +84,9 @@ __all__ = [
     "resolve_source_identity",
     "resolve_trusted_manifest",
     "ScientificResultContract",
+    "ALLOWED_APPROVAL_AUTH_MECHANISMS",
     "ApprovalContext",
+    "ApprovalSessionVerifier",
     "DiagnosticCategory",
     "DiagnosticFinding",
     "RemediationProposal",

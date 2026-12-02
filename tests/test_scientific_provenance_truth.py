@@ -363,10 +363,11 @@ def test_findings_f04_to_f09_hardening(tmp_path, monkeypatch):
     import inspect
     import specsynth.contracts.data_mode as dm
 
-    # F-04: classify_source_data_mode never returns LIVE_COMPUTATION; is_empirical_science/is_verified_scientific exclude it
+    # F-04: DataMode.LIVE_COMPUTATION is removed and rejected fail-closed; classify_source_data_mode returns source modes only
     assert dm.classify_source_data_mode(is_simulation=False, is_cached_catalog=False, is_procedural_mock=False) == DataMode.ILLUSTRATIVE_DEMO
-    assert DataMode.LIVE_COMPUTATION.is_empirical_science() is False
-    assert DataMode.LIVE_COMPUTATION.is_verified_scientific() is False
+    assert not hasattr(DataMode, "LIVE_COMPUTATION")
+    with pytest.raises(ValueError, match="F-04 Error.*live_computation"):
+        DataMode.from_str("live_computation")
 
     # F-06: Trust anchor reports repo_pinned_only by default and externally_authenticated when env anchor matches
     if os.path.exists(TNG_REAL_CUTOUT):

@@ -73,7 +73,7 @@
       - Snap `snap_040` ($z=1.50$): mass ratio = 0.384, mass residual = 16.96%.
     * Cryptographic SubLink SHA-256: `10ac59358b957c97ccf4628073f17b2d201713614a9c1cc702ff8651bf108b40`.
 * **Truth-in-Labeling & DataMode Contracts (Issue #32 / #33)**:
-  - Canonical `DataMode` enumeration: `simulation_derived`, `cached_reference`, `analytical_mock`, `illustrative_demo`, `unknown_unverified` (legacy alias `live_computation` is deprecated in favor of orthogonal `ExecutionMode.LIVE_BACKEND`).
+  - Canonical `DataMode` enumeration: `simulation_derived`, `cached_reference`, `analytical_mock`, `illustrative_demo`, `observational`, `unknown_unverified` (legacy alias `live_computation` is removed and rejected fail-closed in favor of orthogonal `ExecutionMode.LIVE_BACKEND`).
   - Canonical `ExecutionMode` enumeration: `live_backend`, `client_browser`, `precomputed_cached`.
   - Non-promotion invariant: mock or procedural models cannot be promoted to simulation-derived or live backend computation.
 
@@ -164,9 +164,9 @@ To ensure complete transparency and zero ambiguity, the exact test execution met
   5. `test_reference_dataset.py::test_reference_zarr_metadata`: Skipped (same optional external benchmark zarr store).
 
 ### 2. Local Full Development Environment (with SciPy, Dual MCP, and Scientific Truth Verification)
-* **Status**: **333 passed, 1 skipped (Fortran FSPS binary), 0 failed** in 69.28s.
-* **Dedicated Scientific Truth Tests**: `tests/test_scientific_provenance_truth.py` passed **7/7 behavioral & negative tests**.
-* **PerandamΨ Node Tests**: `npm --prefix perandam-psi test` passed **34/34 tests** (including 4 dedicated provenance & race condition tests).
+* **Status**: **349 passed, 1 skipped (Fortran FSPS binary), 0 failed** in 127.85s.
+* **Dedicated Scientific Truth Tests**: `tests/test_scientific_provenance_truth.py` passed **15/15 behavioral & negative tests**.
+* **PerandamΨ Node Tests**: `npm --prefix perandam-psi test` passed **42/42 tests** (including dedicated provenance, F-04 DataMode normalization, F-06 trust-anchor, and race-condition tests).
 * **Headless Chrome CDP E2E & LoAF Suite**: `node perandam-psi/test/e2e_loaf.mjs` passed with verified full-page screenshot capture.
 * **Issue #33 Verification**: `python scripts/verify_p1_scientific_provenance_truth.py` passed **7/7 criteria** (`benchmark_scientific_provenance_truth.json`).
 * **Frozen Baseline**: `python scripts/verify_frozen_baseline.py` status **CONFORMANT** (0 unauthorized modified core files).

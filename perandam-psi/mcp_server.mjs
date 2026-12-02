@@ -137,6 +137,36 @@ function computeNormalizedManifestSha256(manifestPath) {
   return crypto.createHash('sha256').update(raw, 'utf8').digest('hex');
 }
 
+/**
+ * F-06: Verify an optional out-of-band trust anchor (SPECSYNTH_TRUST_ANCHOR_SHA256)
+ * with identical semantics to Python's verify_external_trust_anchor().
+ */
+export function verifyExternalTrustAnchor(manifestPath, manifestSha256) {
+  const extAnchor = String(process.env.SPECSYNTH_TRUST_ANCHOR_SHA256 || '').trim();
+  if (!extAnchor) {
+    return {
+      status: 'repo_pinned_only',
+      detail: 'Manifest digest is pinned in repository code; no out-of-band external trust anchor configured.',
+    };
+  }
+  const allowed = new Set(
+    extAnchor
+      .split(',')
+      .map((tok) => tok.trim().toLowerCase())
+      .filter(Boolean)
+  );
+  if (allowed.has(String(manifestSha256 || '').toLowerCase())) {
+    return {
+      status: 'externally_authenticated',
+      detail: `Manifest SHA-256 '${manifestSha256}' matched out-of-band SPECSYNTH_TRUST_ANCHOR_SHA256.`,
+    };
+  }
+  return {
+    status: 'anchor_mismatch',
+    detail: `Manifest '${path.basename(manifestPath)}' SHA-256 '${manifestSha256}' not in SPECSYNTH_TRUST_ANCHOR_SHA256.`,
+  };
+}
+
 function findPythonExecutable() {
   const winVenv = path.resolve(REPO_ROOT, '.venv/Scripts/python.exe');
   if (fs.existsSync(winVenv)) return winVenv;
@@ -389,6 +419,18 @@ export function verifySimulationAsset(filePath, manifestPath) {
       }
     }
 
+    // F-06: Evaluate independent out-of-band trust anchor identically to Python verify_simulation_asset
+    const manifestSha = computeNormalizedManifestSha256(resolvedManifestPath);
+    const anchor = verifyExternalTrustAnchor(resolvedManifestPath, manifestSha);
+    if (anchor.status === 'anchor_mismatch') {
+      return {
+        verified: false,
+        status: 'invalid',
+        error: `External trust-anchor mismatch: ${anchor.detail}`,
+        manifest,
+      };
+    }
+
     return {
       verified: true,
       status: 'verified',
@@ -397,6 +439,8 @@ export function verifySimulationAsset(filePath, manifestPath) {
       manifest,
       simulation: sim,
       source_identity: resolveSourceIdentity(simName, snap, subhaloId, simName),
+      trust_anchor_status: anchor.status,
+      trust_anchor_detail: anchor.detail,
     };
   } catch (err) {
     return { verified: false, status: 'invalid', error: err.message };
@@ -666,6 +710,9 @@ export const CANONICAL_MCP_TOOLS = {
       let isAuthentic = false;
       let vStatus = 'declared';
       let dmode = galaxy.data_mode || 'cached_reference';
+      if (String(dmode).trim().toLowerCase() === 'live_computation') {
+        dmode = 'unknown_unverified';
+      }
       let checksum = galaxy.manifest_hash || galaxy.sha256 || null;
 
       if (isTargetTNG && fs.existsSync(cutoutPath) && fs.existsSync(cutoutManifestPath)) {
@@ -949,6 +996,11 @@ export const CANONICAL_MCP_TOOLS = {
       properties: {
         galaxy_id: { type: 'string', description: "Galaxy ID (e.g. 'TNG-DISC-01', 'TNG-ANOM-01', or 'TNG-0059')" },
         dataset: { type: 'string', default: 'tng_100' },
+        data_mode: {
+          type: 'string',
+          description: "Target data mode: 'simulation_derived', 'illustrative_demo', 'cached_reference', 'observational', or 'analytical_mock'.",
+          enum: ['simulation_derived', 'illustrative_demo', 'cached_reference', 'observational', 'analytical_mock'],
+        },
       },
       required: ['galaxy_id'],
     },
@@ -961,6 +1013,11 @@ export const CANONICAL_MCP_TOOLS = {
     handler: (args) => {
       loadEvolutionTracks();
       const galaxyId = args?.galaxy_id || 'TNG-DISC-01';
+      if (String(args?.data_mode || '').trim().toLowerCase() === 'live_computation') {
+        return {
+          error: "F-04 Error: 'live_computation' is an execution mode, not a valid DataMode source classification. Use ExecutionMode.LIVE_BACKEND instead.",
+        };
+      }
 
       // 1. Check for authentic SubLink merger tree request
       const isSublinkTarget = (

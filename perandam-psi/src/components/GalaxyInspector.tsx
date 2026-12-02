@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { Galaxy, FilterCurveData, DataMode, ExecutionMode, ExecutionProvenance } from '../types/galaxy';
+import { Galaxy, FilterCurveData, DataMode, ExecutionMode, ExecutionProvenance, normalizeDataMode } from '../types/galaxy';
 import { forwardModelGalaxy } from '../utils/physics';
 import { SedPlot } from './SedPlot';
 import { ColorColorPlot } from './ColorColorPlot';
@@ -109,9 +109,9 @@ export const GalaxyInspector: React.FC<GalaxyInspectorProps> = ({
   // Source Data Mode is derived strictly from origin data (never from isConnected or 3D existence alone!)
   let sourceDataMode: DataMode = 'unknown_unverified';
   if (originGalaxy.source_provenance?.data_mode) {
-    sourceDataMode = originGalaxy.source_provenance.data_mode;
+    sourceDataMode = normalizeDataMode(originGalaxy.source_provenance.data_mode);
   } else if (originGalaxy.data_mode) {
-    sourceDataMode = originGalaxy.data_mode;
+    sourceDataMode = normalizeDataMode(originGalaxy.data_mode);
   } else if (originGalaxy.is_synthetic_scenario || originGalaxy.galaxy3d?.geometry_source === 'procedural_illustrative') {
     sourceDataMode = 'analytical_mock';
   }
@@ -127,11 +127,6 @@ export const GalaxyInspector: React.FC<GalaxyInspectorProps> = ({
       badge: 'bg-indigo-950/80 text-indigo-300 border-indigo-600/70',
       drawerBadge: 'bg-indigo-950 text-indigo-300 border-indigo-600',
     },
-    live_computation: {
-      label: 'LIVE COMPUTATION',
-      badge: 'bg-amber-950/80 text-amber-300 border-amber-600/70',
-      drawerBadge: 'bg-amber-950 text-amber-300 border-amber-600',
-    },
     analytical_mock: {
       label: 'ANALYTICAL MOCK',
       badge: 'bg-purple-950/80 text-purple-300 border-purple-600/70',
@@ -142,12 +137,18 @@ export const GalaxyInspector: React.FC<GalaxyInspectorProps> = ({
       badge: 'bg-slate-900/80 text-slate-300 border-slate-700/60',
       drawerBadge: 'bg-slate-900 text-slate-300 border-slate-700',
     },
+    observational: {
+      label: 'OBSERVATIONAL',
+      badge: 'bg-sky-950/80 text-sky-300 border-sky-600/70',
+      drawerBadge: 'bg-sky-950 text-sky-300 border-sky-600',
+    },
     unknown_unverified: {
       label: 'UNKNOWN / UNVERIFIED',
       badge: 'bg-zinc-900/80 text-zinc-300 border-zinc-700/60',
       drawerBadge: 'bg-zinc-900 text-zinc-300 border-zinc-700',
     },
   };
+  const activeModeStyle = modeBadgeStyles[sourceDataMode] || modeBadgeStyles.unknown_unverified;
 
   const currentZ = sliderZ !== null ? sliderZ : baselineZ;
   const currentAv = sliderAv !== null ? sliderAv : baselineAv;
@@ -521,10 +522,10 @@ print("[OK] In-browser and Python numerical parity verified.")
           {/* Data Provenance Badge (Clickable to open ProvenanceModal) */}
           <button
             onClick={() => setIsProvenanceModalOpen(true)}
-            className={`flex items-center space-x-1 px-2 py-0.5 rounded-full text-[10px] font-semibold border shadow-sm transition-all hover:brightness-125 cursor-pointer ${modeBadgeStyles[sourceDataMode].badge}`}
+            className={`flex items-center space-x-1 px-2 py-0.5 rounded-full text-[10px] font-semibold border shadow-sm transition-all hover:brightness-125 cursor-pointer ${activeModeStyle.badge}`}
             title="Click to view comprehensive data-mode provenance and audit trail"
           >
-            <span>{modeBadgeStyles[sourceDataMode].label}</span>
+            <span>{activeModeStyle.label}</span>
           </button>
 
           {/* Truthful Execution Mode Badge */}
@@ -878,7 +879,7 @@ print("[OK] In-browser and Python numerical parity verified.")
         >
           <div className="flex items-center space-x-2 truncate min-w-0">
             <span className="text-[10px] uppercase font-bold tracking-wider text-slate-400">Provenance:</span>
-            <span className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-bold border ${modeBadgeStyles[sourceDataMode].drawerBadge}`}>
+            <span className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-bold border ${activeModeStyle.drawerBadge}`}>
               {sourceDataMode}
             </span>
             <span

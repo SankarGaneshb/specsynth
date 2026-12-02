@@ -205,14 +205,17 @@ def test_data_mode_enum_and_propagation():
     """Verify DataMode parsing, categories, and non-promotion invariant."""
     assert DataMode.from_str("simulation_derived") == DataMode.SIMULATION_DERIVED
     assert DataMode.from_str("cached_reference") == DataMode.CACHED_REFERENCE
-    assert DataMode.from_str("live_computation") == DataMode.LIVE_COMPUTATION
     assert DataMode.from_str("analytical_mock") == DataMode.ANALYTICAL_MOCK
     assert DataMode.from_str("illustrative_demo") == DataMode.ILLUSTRATIVE_DEMO
+    assert DataMode.from_str("observational") == DataMode.OBSERVATIONAL
+    assert not hasattr(DataMode, "LIVE_COMPUTATION")
 
-    # Empirical vs mock classification (F-04: LIVE_COMPUTATION is an execution mode, not empirical source)
+    # F-04: 'live_computation' is rejected fail-closed as an execution mode, not DataMode
+    with pytest.raises(ValueError, match="F-04 Error.*live_computation"):
+        DataMode.from_str("live_computation")
+
+    # Empirical vs mock classification
     assert DataMode.SIMULATION_DERIVED.is_empirical_science() is True
-    assert DataMode.LIVE_COMPUTATION.is_empirical_science() is False
-    assert DataMode.LIVE_COMPUTATION.is_verified_scientific() is False
     assert DataMode.ANALYTICAL_MOCK.is_empirical_science() is False
     assert DataMode.ANALYTICAL_MOCK.is_mock_or_demo() is True
 

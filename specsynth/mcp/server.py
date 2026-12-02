@@ -302,6 +302,8 @@ class SpecsynthMCPServer:
                         is_authentic = False
                         v_status = "declared"
                         dmode = found.get("data_mode") or "cached_reference"
+                        if str(dmode).strip().lower() == "live_computation":
+                            dmode = "unknown_unverified"
 
                         if is_target_tng and cutout_path.exists():
                             status, _, _ = verify_simulation_asset(str(cutout_path))
@@ -577,6 +579,13 @@ class SpecsynthMCPServer:
     def _tool_get_evolution_track(self, args: Dict[str, Any]) -> Dict[str, Any]:
         galaxy_id = str(args.get("galaxy_id", "tng100_subhalo_424601"))
         data_mode = args.get("data_mode")  # None, "simulation_derived", or "illustrative_demo"
+        if str(data_mode or "").strip().lower() == "live_computation":
+            return {
+                "error": (
+                    "F-04 Error: 'live_computation' is an execution mode, not a valid DataMode source classification. "
+                    "Use ExecutionMode.LIVE_BACKEND instead."
+                )
+            }
 
         # Check for genuine SubLink simulation requests
         is_sim_request = (

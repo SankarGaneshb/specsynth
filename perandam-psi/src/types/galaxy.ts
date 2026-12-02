@@ -4,10 +4,33 @@ export type ViewportMode = '2d' | 'twin' | '3d';
 export type DataMode =
   | 'simulation_derived'
   | 'cached_reference'
-  | 'live_computation'
   | 'analytical_mock'
   | 'illustrative_demo'
+  | 'observational'
   | 'unknown_unverified';
+
+export const VALID_DATA_MODES: ReadonlySet<DataMode> = new Set([
+  'simulation_derived',
+  'cached_reference',
+  'analytical_mock',
+  'illustrative_demo',
+  'observational',
+  'unknown_unverified',
+]);
+
+/**
+ * F-04: Normalize an incoming data_mode string fail-closed.
+ * Deprecated 'live_computation' (an execution mode) and unrecognized strings
+ * collapse to 'unknown_unverified' rather than crashing UI components.
+ */
+export function normalizeDataMode(raw: unknown): DataMode {
+  if (typeof raw !== 'string') return 'unknown_unverified';
+  const normalized = raw.trim().toLowerCase() as DataMode;
+  if (normalized === ('live_computation' as unknown as DataMode)) {
+    return 'unknown_unverified';
+  }
+  return VALID_DATA_MODES.has(normalized) ? normalized : 'unknown_unverified';
+}
 
 export type ExecutionMode = 'live_backend' | 'client_browser' | 'precomputed_cached';
 

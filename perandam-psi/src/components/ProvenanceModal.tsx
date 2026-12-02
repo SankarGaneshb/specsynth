@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { X, Check, Copy, ShieldCheck, Database, Cpu, Atom, Sparkles, Sliders, Activity, AlertCircle } from 'lucide-react';
-import { Galaxy, DataMode, ExecutionMode, SourceProvenance, ExecutionProvenance } from '../types/galaxy';
+import { Galaxy, DataMode, ExecutionMode, SourceProvenance, ExecutionProvenance, normalizeDataMode } from '../types/galaxy';
 
 interface ProvenanceModalProps {
   galaxy: Galaxy | null;
@@ -38,7 +38,7 @@ export const ProvenanceModal: React.FC<ProvenanceModalProps> = ({
     verified_authentic: Boolean(gSrc?.verified_authentic === true && gSrc?.verification_status === 'verified'),
   };
 
-  const effectiveSourceMode: DataMode = sourceProv.data_mode || 'unknown_unverified';
+  const effectiveSourceMode: DataMode = normalizeDataMode(sourceProv.data_mode);
   const sourceIdentity = (sourceProv as any).source_identity || null;
   const scientificValidation: string = (sourceProv as any).scientific_validation || 'not_assessed';
 
@@ -69,15 +69,6 @@ export const ProvenanceModal: React.FC<ProvenanceModalProps> = ({
       icon: <ShieldCheck className="w-4 h-4 text-indigo-400" />,
       desc: 'Pre-computed reference catalog record. Verification and independent scientific validation are tracked separately.',
     },
-    live_computation: {
-      label: 'LIVE COMPUTATION',
-      badge: 'bg-amber-950/90 text-amber-300 border-amber-500/70',
-      bg: 'bg-amber-950/30',
-      border: 'border-amber-700/50',
-      text: 'text-amber-300',
-      icon: <Cpu className="w-4 h-4 text-amber-400" />,
-      desc: 'Legacy data mode value; active execution environment is recorded under Execution Provenance.',
-    },
     analytical_mock: {
       label: 'ANALYTICAL MOCK',
       badge: 'bg-purple-950/90 text-purple-300 border-purple-500/70',
@@ -95,6 +86,15 @@ export const ProvenanceModal: React.FC<ProvenanceModalProps> = ({
       text: 'text-slate-300',
       icon: <Sparkles className="w-4 h-4 text-slate-400" />,
       desc: 'Synthetic visual illustration track used for interface demonstrations.',
+    },
+    observational: {
+      label: 'OBSERVATIONAL',
+      badge: 'bg-sky-950/90 text-sky-300 border-sky-500/70',
+      bg: 'bg-sky-950/30',
+      border: 'border-sky-700/50',
+      text: 'text-sky-300',
+      icon: <Activity className="w-4 h-4 text-sky-400" />,
+      desc: 'Empirical observational catalog or spectroscopic/photometric survey measurement.',
     },
     unknown_unverified: {
       label: 'UNKNOWN / UNVERIFIED',

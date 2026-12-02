@@ -51,22 +51,30 @@ def audit_milestone_p5() -> dict:
     expected_modes = {
         "simulation_derived",
         "cached_reference",
-        "live_computation",
         "analytical_mock",
         "illustrative_demo",
+        "observational",
+        "unknown_unverified",
     }
     actual_modes = {m.value for m in DataMode}
     assert actual_modes == expected_modes, f"DataMode mismatch: {actual_modes} vs {expected_modes}"
     
-    # Category checks
+    # Category checks (F-04: live_computation removed & rejected fail-closed)
     assert DataMode.SIMULATION_DERIVED.is_empirical_science() is True
-    assert DataMode.LIVE_COMPUTATION.is_empirical_science() is False
     assert DataMode.ANALYTICAL_MOCK.is_mock_or_demo() is True
     assert DataMode.ILLUSTRATIVE_DEMO.is_mock_or_demo() is True
+    live_rejected = False
+    try:
+        DataMode.from_str("live_computation")
+    except ValueError as exc:
+        if "F-04 Error" in str(exc):
+            live_rejected = True
+    assert live_rejected, "Failed to reject deprecated DataMode 'live_computation'!"
     
     results["checks"]["datamode_enumeration"] = {
         "status": "PASS",
         "modes": list(actual_modes),
+        "live_computation_rejected": live_rejected,
     }
     print("  [PASS] DataMode enumeration & classification invariants verified.")
 
@@ -91,7 +99,7 @@ def audit_milestone_p5() -> dict:
     try:
         propagate_mode("illustrative_demo", "live_computation")
     except ValueError as exc:
-        if "Non-promotion invariant violation" in str(exc):
+        if "F-04 Error" in str(exc) or "Non-promotion invariant violation" in str(exc):
             demo_promotion_failed = True
 
     assert demo_promotion_failed, "Failed to reject promotion of demo to live_computation!"
@@ -254,7 +262,7 @@ def audit_milestone_p5() -> dict:
     content = assessment_file.read_text(encoding="utf-8")
 
     assert "318 passed, 5 skipped, 0 failed" in content, "CI test counts not accurately cited!"
-    assert "322 passed, 1 skipped" in content, "Local test counts not accurately cited!"
+    assert "349 passed, 1 skipped" in content, "Local test counts not accurately cited!"
     assert "Section 6: Claim-to-Evidence Matrix" in content, "Section 6 Claim-to-Evidence Matrix missing!"
     assert "tng100_subhalo_real.hdf5" in content, "Genuine TNG cutout not cited in assessment!"
     assert "tng100_subhalo_424601_sublink_tree.json" in content, "Genuine SubLink tree not cited in assessment!"

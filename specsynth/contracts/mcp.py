@@ -232,8 +232,8 @@ CANONICAL_MCP_TOOLS: dict[str, MCPToolContract] = {
                 },
                 "data_mode": {
                     "type": "string",
-                    "description": "Target data mode: 'simulation_derived', 'illustrative_demo', 'cached_reference', 'live_computation', or 'analytical_mock'.",
-                    "enum": ["simulation_derived", "illustrative_demo", "cached_reference", "live_computation", "analytical_mock"],
+                    "description": "Target data mode: 'simulation_derived', 'illustrative_demo', 'cached_reference', 'observational', or 'analytical_mock'.",
+                    "enum": ["simulation_derived", "illustrative_demo", "cached_reference", "observational", "analytical_mock"],
                 },
             },
             "required": ["galaxy_id"],

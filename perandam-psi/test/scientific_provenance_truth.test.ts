@@ -20,7 +20,8 @@ import fs from 'node:fs';
 
 const cryptoHash = (buf: Buffer) => crypto.createHash('sha256').update(buf).digest('hex');
 import { fileURLToPath } from 'node:url';
-import { CANONICAL_MCP_TOOLS, verifySimulationAsset, computeFileSha256, TRUSTED_MANIFEST_REGISTRY, resolveSourceIdentity } from '../mcp_server.mjs';
+import { CANONICAL_MCP_TOOLS, verifySimulationAsset, verifyExternalTrustAnchor, computeFileSha256, TRUSTED_MANIFEST_REGISTRY, resolveSourceIdentity } from '../mcp_server.mjs';
+import { normalizeDataMode } from '../src/types/galaxy.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -274,4 +275,50 @@ test('PerandamΨ GalaxyInspector Error Handling: Malformed Response Triggers Cle
     const isValid = hasFluxes && hasMags;
     assert.equal(isValid, false, `Payload ${JSON.stringify(payload)} must be rejected as malformed`);
   }
+});
+
+test('Node MCP (F-06): verifyExternalTrustAnchor & verifySimulationAsset Enforce SPECSYNTH_TRUST_ANCHOR_SHA256', async () => {
+  const sublinkJson = path.resolve(REPO_ROOT, 'sample_models/evolution/tng100_subhalo_424601_sublink_tree.json');
+  const sublinkManifest = path.resolve(REPO_ROOT, 'sample_models/evolution/tng100_subhalo_424601_sublink_manifest.json');
+  if (!fs.existsSync(sublinkJson) || !fs.existsSync(sublinkManifest)) {
+    return;
+  }
+  const normRaw = fs.readFileSync(sublinkManifest, 'utf8').replace(/\r\n/g, '\n');
+  const manifestSha = cryptoHash(Buffer.from(normRaw, 'utf8'));
+  const prevAnchor = process.env.SPECSYNTH_TRUST_ANCHOR_SHA256;
+
+  try {
+    delete process.env.SPECSYNTH_TRUST_ANCHOR_SHA256;
+    const resPinned = verifySimulationAsset(sublinkJson, sublinkManifest);
+    assert.equal(resPinned.verified, true);
+    assert.equal(resPinned.trust_anchor_status, 'repo_pinned_only');
+
+    process.env.SPECSYNTH_TRUST_ANCHOR_SHA256 = manifestSha;
+    const resExt = verifySimulationAsset(sublinkJson, sublinkManifest);
+    assert.equal(resExt.verified, true);
+    assert.equal(resExt.trust_anchor_status, 'externally_authenticated');
+
+    process.env.SPECSYNTH_TRUST_ANCHOR_SHA256 = '0'.repeat(64);
+    const resBad = verifySimulationAsset(sublinkJson, sublinkManifest);
+    assert.equal(resBad.verified, false);
+    assert.equal(resBad.status, 'invalid');
+    assert.match(resBad.error || '', /External trust-anchor mismatch/);
+
+    const directAnchor = verifyExternalTrustAnchor(sublinkManifest, manifestSha);
+    assert.equal(directAnchor.status, 'anchor_mismatch');
+  } finally {
+    if (prevAnchor === undefined) {
+      delete process.env.SPECSYNTH_TRUST_ANCHOR_SHA256;
+    } else {
+      process.env.SPECSYNTH_TRUST_ANCHOR_SHA256 = prevAnchor;
+    }
+  }
+});
+
+test('PerandamΨ (F-04): normalizeDataMode Preserves observational and Fails Closed on live_computation', () => {
+  assert.equal(normalizeDataMode('observational'), 'observational');
+  assert.equal(normalizeDataMode('simulation_derived'), 'simulation_derived');
+  assert.equal(normalizeDataMode('live_computation'), 'unknown_unverified');
+  assert.equal(normalizeDataMode('bogus_mode'), 'unknown_unverified');
+  assert.equal(normalizeDataMode(null), 'unknown_unverified');
 });

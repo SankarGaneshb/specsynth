@@ -23,12 +23,16 @@ F-10: ScientificValidationStatus is enforced consistent between SourceProvenance
 
 from __future__ import annotations
 
+import base64
 from collections.abc import Mapping
-from dataclasses import dataclass, field, replace
-from datetime import datetime, timezone
+from dataclasses import InitVar, dataclass, field, replace
+from datetime import datetime, timedelta, timezone
 from enum import Enum
 import hashlib
+import hmac
 import json
+import os
+import secrets
 import sys
 from types import MappingProxyType
 from typing import Any, Optional
@@ -43,6 +47,200 @@ from specsynth.contracts.data_mode import (
     _freeze_value,
     _unfreeze_value,
 )
+
+
+ALLOWED_APPROVAL_AUTH_MECHANISMS: frozenset[str] = frozenset({
+    "oidc",
+    "github_sso",
+    "mtls",
+    "bearer_token",
+    "local_cli_interactive",
+})
+
+
+def _canonical_json(obj: Any) -> str:
+    return json.dumps(_unfreeze_value(obj), sort_keys=True, separators=(",", ":"), allow_nan=False)
+
+
+def _build_approval_authority():
+    """
+    Closure-scoped operative approval & authentication authority (F-02).
+
+    Prevents ordinary callers from self-asserting ApprovalContext identity strings or
+    constructing RemediationProposal instances with approval_status='approved'/'rejected'
+    outside the authenticated approval boundary.
+    """
+    _secret = secrets.token_bytes(32)
+
+    def _sign_auth(
+        actor_id: str,
+        auth_mechanism: str,
+        session_id: str,
+        issued_at_utc: str,
+        token_sha256: str,
+    ) -> str:
+        msg = (
+            f"auth|{actor_id}|{auth_mechanism}|{session_id}|{issued_at_utc}|{token_sha256.lower()}"
+        ).encode("utf-8")
+        return hmac.new(_secret, msg, hashlib.sha256).hexdigest()
+
+    def _verify_auth(
+        actor_id: Optional[str],
+        auth_mechanism: Optional[str],
+        session_id: Optional[str],
+        issued_at_utc: Optional[str],
+        token_sha256: Optional[str],
+        tag: Optional[str],
+    ) -> bool:
+        if not actor_id or not auth_mechanism or not session_id or not issued_at_utc or not token_sha256 or not tag:
+            return False
+        expected = _sign_auth(actor_id, auth_mechanism, session_id, issued_at_utc, token_sha256)
+        return hmac.compare_digest(expected, str(tag))
+
+    def _sign_decision(
+        bound_result_id: str,
+        bound_result_contract_sha256: str,
+        bound_core_state_sha256: str,
+        proposal_id: str,
+        target_finding_code: str,
+        proposed_config_changes: Mapping[str, Any],
+        approval_status: str,
+        approved_by: str,
+        auth_mechanism: str,
+        approval_id: str,
+        approval_session_id: str,
+        approved_at_utc: str,
+    ) -> str:
+        changes_canonical = _canonical_json(proposed_config_changes)
+        msg = (
+            f"decision|{bound_result_id}|{bound_result_contract_sha256.lower()}|"
+            f"{bound_core_state_sha256.lower()}|{proposal_id}|"
+            f"{target_finding_code}|{changes_canonical}|{approval_status}|"
+            f"{approved_by}|{auth_mechanism}|{approval_id}|{approval_session_id}|{approved_at_utc}"
+        ).encode("utf-8")
+        return hmac.new(_secret, msg, hashlib.sha256).hexdigest()
+
+    def _verify_decision(
+        bound_result_id: Optional[str],
+        bound_result_contract_sha256: Optional[str],
+        bound_core_state_sha256: Optional[str],
+        proposal_id: Optional[str],
+        target_finding_code: Optional[str],
+        proposed_config_changes: Mapping[str, Any],
+        approval_status: Optional[str],
+        approved_by: Optional[str],
+        auth_mechanism: Optional[str],
+        approval_id: Optional[str],
+        approval_session_id: Optional[str],
+        approved_at_utc: Optional[str],
+        tag: Optional[str],
+    ) -> bool:
+        if (
+            not bound_result_id
+            or not bound_result_contract_sha256
+            or not bound_core_state_sha256
+            or not proposal_id
+            or not target_finding_code
+            or approval_status not in ("approved", "rejected")
+            or not approved_by
+            or not auth_mechanism
+            or not approval_id
+            or not approval_session_id
+            or not approved_at_utc
+            or not tag
+        ):
+            return False
+        expected = _sign_decision(
+            bound_result_id=bound_result_id,
+            bound_result_contract_sha256=bound_result_contract_sha256,
+            bound_core_state_sha256=bound_core_state_sha256,
+            proposal_id=proposal_id,
+            target_finding_code=target_finding_code,
+            proposed_config_changes=proposed_config_changes,
+            approval_status=approval_status,
+            approved_by=approved_by,
+            auth_mechanism=auth_mechanism,
+            approval_id=approval_id,
+            approval_session_id=approval_session_id,
+            approved_at_utc=approved_at_utc,
+        )
+        return hmac.compare_digest(expected, str(tag))
+
+    def _construct_auth_context(
+        cls,
+        *,
+        actor_id: str,
+        auth_mechanism: str,
+        rationale: str,
+        session_id: str,
+        issued_at_utc: str,
+        token_sha256: str,
+    ) -> ApprovalContext:
+        tag = _sign_auth(actor_id, auth_mechanism, session_id, issued_at_utc, token_sha256)
+        return cls(
+            actor_id=actor_id,
+            auth_mechanism=auth_mechanism,
+            rationale=rationale,
+            session_id=session_id,
+            issued_at_utc=issued_at_utc,
+            token_sha256=token_sha256,
+            _auth_attestation_tag=tag,
+        )
+
+    def _construct_decided_proposal(
+        proposal: RemediationProposal,
+        *,
+        approval_status: str,
+        approval_context: ApprovalContext,
+        bound_result_id: str,
+        bound_result_contract_sha256: str,
+        bound_core_state_sha256: str,
+    ) -> RemediationProposal:
+        approval_id = f"apr_{secrets.token_hex(12)}"
+        approved_at_utc = datetime.now(timezone.utc).isoformat()
+        tag = _sign_decision(
+            bound_result_id=bound_result_id,
+            bound_result_contract_sha256=bound_result_contract_sha256,
+            bound_core_state_sha256=bound_core_state_sha256,
+            proposal_id=proposal.proposal_id,
+            target_finding_code=proposal.target_finding_code,
+            proposed_config_changes=proposal.proposed_config_changes,
+            approval_status=approval_status,
+            approved_by=approval_context.actor_id,
+            auth_mechanism=approval_context.auth_mechanism,
+            approval_id=approval_id,
+            approval_session_id=approval_context.session_id,
+            approved_at_utc=approved_at_utc,
+        )
+        return RemediationProposal(
+            proposal_id=proposal.proposal_id,
+            target_finding_code=proposal.target_finding_code,
+            description=proposal.description,
+            proposed_config_changes=_unfreeze_value(proposal.proposed_config_changes),
+            scientific_consequences=proposal.scientific_consequences,
+            approval_status=approval_status,
+            approved_by=approval_context.actor_id,
+            auth_mechanism=approval_context.auth_mechanism,
+            approval_rationale=approval_context.rationale,
+            approved_at_utc=approved_at_utc,
+            approval_id=approval_id,
+            approval_session_id=approval_context.session_id,
+            bound_result_id=bound_result_id,
+            bound_result_contract_sha256=bound_result_contract_sha256,
+            bound_core_state_sha256=bound_core_state_sha256,
+            reproduced_result_sha256=proposal.reproduced_result_sha256,
+            _approval_attestation_tag=tag,
+        )
+
+    return _verify_auth, _verify_decision, _construct_auth_context, _construct_decided_proposal
+
+
+(
+    _verify_auth_attestation,
+    _verify_proposal_decision_attestation,
+    _construct_authenticated_approval_context,
+    _construct_decided_proposal,
+) = _build_approval_authority()
 
 
 class DiagnosticCategory(str, Enum):
@@ -70,23 +268,187 @@ class DiagnosticCategory(str, Enum):
 
 @dataclass(frozen=True)
 class ApprovalContext:
-    """F-02: Explicit, auditable approval authority context (no default actor)."""
+    """
+    F-02: Authenticated, auditable approval authority context.
+    Direct instantiation with caller-supplied strings is disallowed; construct only via
+    ApprovalSessionVerifier.authenticate() or ApprovalContext.from_authenticated_token().
+    """
     actor_id: str
     auth_mechanism: str
     rationale: str = ""
+    session_id: str = ""
+    issued_at_utc: str = ""
+    token_sha256: str = ""
+    _auth_attestation_tag: InitVar[Optional[str]] = None
+    _authenticated: bool = field(default=False, init=False, repr=False)
 
-    def __post_init__(self) -> None:
+    def __post_init__(self, _auth_attestation_tag: Optional[str] = None) -> None:
         if not self.actor_id or not str(self.actor_id).strip():
             raise ValueError("ApprovalContext requires non-empty actor_id")
         if not self.auth_mechanism or not str(self.auth_mechanism).strip():
             raise ValueError("ApprovalContext requires non-empty auth_mechanism")
+        if self.auth_mechanism not in ALLOWED_APPROVAL_AUTH_MECHANISMS:
+            raise ValueError(
+                f"F-02 Violation: Unsupported auth_mechanism '{self.auth_mechanism}'. "
+                f"Must be one of: {sorted(ALLOWED_APPROVAL_AUTH_MECHANISMS)}"
+            )
+        attested = _verify_auth_attestation(
+            self.actor_id,
+            self.auth_mechanism,
+            self.session_id,
+            self.issued_at_utc,
+            self.token_sha256,
+            _auth_attestation_tag,
+        )
+        if not attested:
+            raise ValueError(
+                "F-02 Violation: ApprovalContext cannot be directly constructed with "
+                "caller-supplied identity strings. Authenticate via ApprovalSessionVerifier "
+                "or ApprovalContext.from_authenticated_token()."
+            )
+        object.__setattr__(self, "_authenticated", True)
+
+    @property
+    def is_authenticated(self) -> bool:
+        return (
+            self._authenticated
+            and bool(self.actor_id)
+            and self.auth_mechanism in ALLOWED_APPROVAL_AUTH_MECHANISMS
+            and bool(self.session_id)
+            and bool(self.token_sha256)
+        )
+
+    @classmethod
+    def from_authenticated_token(
+        cls,
+        token: str,
+        rationale: str = "",
+        secret_key: Optional[str | bytes] = None,
+    ) -> ApprovalContext:
+        """Verify an HMAC-signed approval session token using an out-of-band signing key."""
+        resolved_key: str | bytes | None = secret_key
+        if resolved_key is None:
+            resolved_key = os.environ.get("SPECSYNTH_APPROVAL_HMAC_KEY", "").strip()
+        if not resolved_key:
+            raise ValueError(
+                "F-02 Violation: No out-of-band approval signing key configured "
+                "(provide secret_key or set SPECSYNTH_APPROVAL_HMAC_KEY)."
+            )
+        return ApprovalSessionVerifier(resolved_key).authenticate(token, rationale=rationale)
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "actor_id": self.actor_id,
             "auth_mechanism": self.auth_mechanism,
             "rationale": self.rationale,
+            "session_id": self.session_id,
+            "issued_at_utc": self.issued_at_utc,
+            "token_sha256": self.token_sha256,
+            "authenticated": self.is_authenticated,
         }
+
+
+class ApprovalSessionVerifier:
+    """
+    F-02: Trusted authentication boundary verifying out-of-band HMAC-SHA256 signed
+    approval session tokens before issuing an authenticated ApprovalContext.
+    """
+
+    def __init__(
+        self,
+        signing_key: str | bytes,
+        allowed_mechanisms: frozenset[str] = ALLOWED_APPROVAL_AUTH_MECHANISMS,
+    ) -> None:
+        key_bytes = signing_key.encode("utf-8") if isinstance(signing_key, str) else bytes(signing_key)
+        if len(key_bytes) < 16:
+            raise ValueError("ApprovalSessionVerifier requires a signing_key of at least 16 bytes")
+        self._signing_key = key_bytes
+        self._allowed_mechanisms = frozenset(allowed_mechanisms)
+
+    def mint_token(
+        self,
+        actor_id: str,
+        auth_mechanism: str,
+        ttl_seconds: int = 900,
+        session_id: Optional[str] = None,
+    ) -> str:
+        """Issue an HMAC-signed approval session token for an authenticated identity."""
+        actor = str(actor_id).strip()
+        mech = str(auth_mechanism).strip()
+        if not actor:
+            raise ValueError("actor_id must not be empty")
+        if mech not in self._allowed_mechanisms:
+            raise ValueError(f"Unsupported auth_mechanism '{mech}'")
+        if ttl_seconds <= 0:
+            raise ValueError("ttl_seconds must be positive")
+        now = datetime.now(timezone.utc)
+        payload = {
+            "actor_id": actor,
+            "auth_mechanism": mech,
+            "session_id": session_id or f"sess_{secrets.token_hex(8)}",
+            "issued_at_utc": now.isoformat(),
+            "expires_at_utc": (now + timedelta(seconds=int(ttl_seconds))).isoformat(),
+            "nonce": secrets.token_hex(8),
+        }
+        payload_bytes = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        payload_b64 = base64.urlsafe_b64encode(payload_bytes).decode("ascii")
+        sig = hmac.new(self._signing_key, payload_b64.encode("ascii"), hashlib.sha256).hexdigest()
+        return f"{payload_b64}.{sig}"
+
+    def authenticate(self, token: str, rationale: str = "") -> ApprovalContext:
+        """Verify HMAC signature, expiration, and claims; fail closed on any anomaly."""
+        if not isinstance(token, str) or token.count(".") != 1:
+            raise ValueError("F-02 Violation: Malformed approval session token")
+        payload_b64, sig_hex = token.split(".", 1)
+        expected_sig = hmac.new(self._signing_key, payload_b64.encode("ascii"), hashlib.sha256).hexdigest()
+        if not hmac.compare_digest(expected_sig, sig_hex.strip().lower()):
+            raise ValueError("F-02 Violation: Approval session token signature verification failed")
+
+        try:
+            raw_json = base64.urlsafe_b64decode(payload_b64.encode("ascii")).decode("utf-8")
+            claims = json.loads(raw_json)
+        except Exception as exc:
+            raise ValueError(f"F-02 Violation: Invalid approval token payload: {exc}") from exc
+
+        if not isinstance(claims, dict):
+            raise ValueError("F-02 Violation: Approval token payload must be a JSON object")
+
+        actor_id = str(claims.get("actor_id") or "").strip()
+        auth_mechanism = str(claims.get("auth_mechanism") or "").strip()
+        session_id = str(claims.get("session_id") or "").strip()
+        nonce = str(claims.get("nonce") or "").strip()
+        issued_raw = str(claims.get("issued_at_utc") or "").strip()
+        expires_raw = str(claims.get("expires_at_utc") or "").strip()
+
+        if not actor_id or not session_id or not nonce:
+            raise ValueError("F-02 Violation: Approval token missing required identity/session claims")
+        if auth_mechanism not in self._allowed_mechanisms:
+            raise ValueError(f"F-02 Violation: Disallowed auth_mechanism '{auth_mechanism}' in token")
+
+        try:
+            issued_dt = datetime.fromisoformat(issued_raw)
+            expires_dt = datetime.fromisoformat(expires_raw)
+            if issued_dt.tzinfo is None or expires_dt.tzinfo is None:
+                raise ValueError("Timestamps must include UTC timezone")
+        except ValueError as exc:
+            raise ValueError(f"F-02 Violation: Invalid approval token timestamps: {exc}") from exc
+
+        now = datetime.now(timezone.utc)
+        if now > expires_dt:
+            raise ValueError("F-02 Violation: Approval session token has expired")
+        if issued_dt > now + timedelta(seconds=30):
+            raise ValueError("F-02 Violation: Approval token issued_at_utc is in the future")
+
+        token_sha256 = hashlib.sha256(token.encode("utf-8")).hexdigest()
+        return _construct_authenticated_approval_context(
+            ApprovalContext,
+            actor_id=actor_id,
+            auth_mechanism=auth_mechanism,
+            rationale=str(rationale or ""),
+            session_id=session_id,
+            issued_at_utc=issued_raw,
+            token_sha256=token_sha256,
+        )
 
 
 @dataclass(frozen=True)
@@ -134,8 +496,8 @@ class DiagnosticFinding:
 @dataclass(frozen=True)
 class RemediationProposal:
     """
-    Immutable guided remediation option requiring explicit researcher approval
-    via ApprovalContext before reproduction (F-02).
+    Immutable guided remediation option requiring explicit authenticated researcher
+    approval via ScientificResultContract.approve_proposal() before reproduction (F-02).
     """
     proposal_id: str
     target_finding_code: str
@@ -147,9 +509,16 @@ class RemediationProposal:
     auth_mechanism: Optional[str] = None
     approval_rationale: Optional[str] = None
     approved_at_utc: Optional[str] = None
+    approval_id: Optional[str] = None
+    approval_session_id: Optional[str] = None
+    bound_result_id: Optional[str] = None
+    bound_result_contract_sha256: Optional[str] = None
+    bound_core_state_sha256: Optional[str] = None
     reproduced_result_sha256: Optional[str] = None
+    _approval_attestation_tag: InitVar[Optional[str]] = None
+    _approval_attested: bool = field(default=False, init=False, repr=False)
 
-    def __post_init__(self) -> None:
+    def __post_init__(self, _approval_attestation_tag: Optional[str] = None) -> None:
         if self.approval_status not in ("pending", "approved", "rejected"):
             raise ValueError(
                 f"Invalid approval_status '{self.approval_status}'. Must be pending, approved, or rejected."
@@ -159,30 +528,61 @@ class RemediationProposal:
             "proposed_config_changes",
             _freeze_value(dict(self.proposed_config_changes or {})),
         )
+        if self.approval_status == "pending":
+            forbidden_fields = (
+                self.approved_by,
+                self.auth_mechanism,
+                self.approval_rationale,
+                self.approved_at_utc,
+                self.approval_id,
+                self.approval_session_id,
+                self.bound_result_id,
+                self.bound_result_contract_sha256,
+                self.bound_core_state_sha256,
+                self.reproduced_result_sha256,
+                _approval_attestation_tag,
+            )
+            if any(v is not None for v in forbidden_fields):
+                raise ValueError(
+                    "F-02 Violation: Pending RemediationProposal cannot carry pre-populated approval metadata."
+                )
+            object.__setattr__(self, "_approval_attested", False)
+        else:
+            attested = _verify_proposal_decision_attestation(
+                bound_result_id=self.bound_result_id,
+                bound_result_contract_sha256=self.bound_result_contract_sha256,
+                bound_core_state_sha256=self.bound_core_state_sha256,
+                proposal_id=self.proposal_id,
+                target_finding_code=self.target_finding_code,
+                proposed_config_changes=self.proposed_config_changes,
+                approval_status=self.approval_status,
+                approved_by=self.approved_by,
+                auth_mechanism=self.auth_mechanism,
+                approval_id=self.approval_id,
+                approval_session_id=self.approval_session_id,
+                approved_at_utc=self.approved_at_utc,
+                tag=_approval_attestation_tag,
+            )
+            if not attested:
+                raise ValueError(
+                    "F-02 Violation: RemediationProposal cannot be directly constructed with "
+                    f"approval_status='{self.approval_status}'. Approvals and rejections must emerge "
+                    "from ScientificResultContract.approve_proposal() / reject_proposal()."
+                )
+            object.__setattr__(self, "_approval_attested", True)
 
-    def with_approval(self, approval_context: ApprovalContext) -> RemediationProposal:
-        """Return a new approved RemediationProposal bound to an explicit ApprovalContext."""
-        if not isinstance(approval_context, ApprovalContext):
-            raise TypeError("Approval requires an explicit ApprovalContext instance")
-        return replace(
-            self,
-            approval_status="approved",
-            approved_by=approval_context.actor_id,
-            auth_mechanism=approval_context.auth_mechanism,
-            approval_rationale=approval_context.rationale,
-            approved_at_utc=datetime.now(timezone.utc).isoformat(),
-        )
-
-    def with_rejection(self, approval_context: ApprovalContext) -> RemediationProposal:
-        if not isinstance(approval_context, ApprovalContext):
-            raise TypeError("Rejection requires an explicit ApprovalContext instance")
-        return replace(
-            self,
-            approval_status="rejected",
-            approved_by=approval_context.actor_id,
-            auth_mechanism=approval_context.auth_mechanism,
-            approval_rationale=approval_context.rationale,
-            approved_at_utc=datetime.now(timezone.utc).isoformat(),
+    @property
+    def is_approval_attested(self) -> bool:
+        return (
+            self._approval_attested
+            and self.approval_status in ("approved", "rejected")
+            and bool(self.approval_id)
+            and bool(self.approved_by)
+            and bool(self.auth_mechanism)
+            and bool(self.approved_at_utc)
+            and bool(self.bound_result_id)
+            and bool(self.bound_result_contract_sha256)
+            and bool(self.bound_core_state_sha256)
         )
 
     def to_dict(self) -> dict[str, Any]:
@@ -197,6 +597,11 @@ class RemediationProposal:
             "auth_mechanism": self.auth_mechanism,
             "approval_rationale": self.approval_rationale,
             "approved_at_utc": self.approved_at_utc,
+            "approval_id": self.approval_id,
+            "approval_session_id": self.approval_session_id,
+            "bound_result_id": self.bound_result_id,
+            "bound_result_contract_sha256": self.bound_result_contract_sha256,
+            "bound_core_state_sha256": self.bound_core_state_sha256,
             "reproduced_result_sha256": self.reproduced_result_sha256,
         }
 
@@ -287,9 +692,38 @@ class ScientificResultContract:
     result_contract_sha256: Optional[str] = None
     schema_version: str = "1.0.0"
 
+    def _build_core_contract_envelope(self, payload_sha: str) -> dict[str, Any]:
+        """Build the canonical non-proposal contract envelope sealed by core_state_sha256."""
+        return {
+            "schema_version": self.schema_version,
+            "result_id": self.result_id,
+            "scientific_meaning": {
+                "quantity_name": self.quantity_name,
+                "physical_units": self.physical_units,
+                "coordinate_frame": self.coordinate_frame,
+                "cosmology": _unfreeze_value(self.cosmology),
+            },
+            "source_provenance": self.source_provenance.to_dict(),
+            "execution_provenance": self.execution_provenance.to_dict(),
+            "methods_config": _unfreeze_value(self.methods_config),
+            "payload_sha256": payload_sha,
+            "uncertainty": self.uncertainty.to_dict(),
+            "scientific_validation": self.scientific_validation.value,
+            "validation_notes": self.validation_notes,
+            "reproducibility": self.reproducibility.to_dict(),
+            "diagnostics": [d.to_dict() for d in self.diagnostics],
+        }
+
+    def _compute_core_state_sha256(self) -> str:
+        return compute_result_contract_sha256(self._build_core_contract_envelope(self.payload_sha256 or ""))
+
     def __post_init__(self) -> None:
         if not self.result_id or not self.quantity_name or not self.physical_units:
             raise ValueError("ScientificResultContract requires result_id, quantity_name, and physical_units")
+        if not isinstance(self.source_provenance, SourceProvenance):
+            raise TypeError("source_provenance must be a SourceProvenance instance")
+        if not isinstance(self.execution_provenance, ExecutionProvenance):
+            raise TypeError("execution_provenance must be an ExecutionProvenance instance")
 
         # F-10: Enforce consistency between SourceProvenance and ScientificResultContract scientific_validation
         if self.scientific_validation is None:
@@ -321,10 +755,13 @@ class ScientificResultContract:
         object.__setattr__(self, "methods_config", _freeze_value(dict(self.methods_config or {})))
         if self.cosmology is not None:
             object.__setattr__(self, "cosmology", _freeze_value(dict(self.cosmology)))
-        object.__setattr__(self, "diagnostics", tuple(self.diagnostics or ()))
-        object.__setattr__(self, "remediation_proposals", tuple(self.remediation_proposals or ()))
+        diagnostics_tuple = tuple(self.diagnostics or ())
+        for diag in diagnostics_tuple:
+            if not isinstance(diag, DiagnosticFinding):
+                raise TypeError(f"diagnostics elements must be DiagnosticFinding, got {type(diag).__name__}")
+        object.__setattr__(self, "diagnostics", diagnostics_tuple)
 
-        # F-03: Compute & verify both payload_sha256 and full result_contract_sha256
+        # F-03: Compute & verify payload_sha256 and core_state_sha256 before validating bound proposals
         computed_payload_sha = compute_canonical_payload_sha256(self.payload)
         if self.payload_sha256 and self.payload_sha256.lower() != computed_payload_sha.lower():
             raise ValueError(
@@ -332,22 +769,28 @@ class ScientificResultContract:
             )
         object.__setattr__(self, "payload_sha256", computed_payload_sha)
 
+        core_envelope = self._build_core_contract_envelope(computed_payload_sha)
+        computed_core_sha = compute_result_contract_sha256(core_envelope)
+
+        proposals_tuple = tuple(self.remediation_proposals or ())
+        for prop in proposals_tuple:
+            if not isinstance(prop, RemediationProposal):
+                raise TypeError(f"remediation_proposals elements must be RemediationProposal, got {type(prop).__name__}")
+            if prop.approval_status in ("approved", "rejected"):
+                if (
+                    not prop.is_approval_attested
+                    or prop.bound_result_id != self.result_id
+                    or prop.bound_core_state_sha256 != computed_core_sha
+                ):
+                    raise ValueError(
+                        f"F-02 Violation: Proposal '{prop.proposal_id}' carries unattested or "
+                        f"mismatched contract binding (bound_result_id='{prop.bound_result_id}' vs '{self.result_id}')."
+                    )
+        object.__setattr__(self, "remediation_proposals", proposals_tuple)
+
         contract_envelope = {
-            "schema_version": self.schema_version,
-            "result_id": self.result_id,
-            "scientific_meaning": {
-                "quantity_name": self.quantity_name,
-                "physical_units": self.physical_units,
-                "coordinate_frame": self.coordinate_frame,
-                "cosmology": _unfreeze_value(self.cosmology),
-            },
-            "source_provenance": self.source_provenance.to_dict(),
-            "execution_provenance": self.execution_provenance.to_dict(),
-            "methods_config": _unfreeze_value(self.methods_config),
-            "payload_sha256": computed_payload_sha,
-            "uncertainty": self.uncertainty.to_dict(),
-            "scientific_validation": self.scientific_validation.value,
-            "reproducibility": self.reproducibility.to_dict(),
+            **core_envelope,
+            "remediation_proposals": [p.to_dict() for p in self.remediation_proposals],
         }
         computed_contract_sha = compute_result_contract_sha256(contract_envelope)
         if self.result_contract_sha256 and self.result_contract_sha256.lower() != computed_contract_sha.lower():
@@ -380,19 +823,32 @@ class ScientificResultContract:
         approval_context: ApprovalContext,
     ) -> ScientificResultContract:
         """
-        F-02 Step 5 (Approve): Explicitly approve a pending proposal using an auditable
-        ApprovalContext. Returns a new immutable ScientificResultContract preserving history.
+        F-02 Step 5 (Approve): Explicitly approve a pending proposal using an authenticated
+        ApprovalContext. Returns a new immutable ScientificResultContract preserving history
+        and recomputing result_contract_sha256.
         """
-        if not isinstance(approval_context, ApprovalContext):
-            raise TypeError("approve_proposal requires an explicit ApprovalContext")
+        if not isinstance(approval_context, ApprovalContext) or not approval_context.is_authenticated:
+            raise TypeError("approve_proposal requires an authenticated ApprovalContext")
+        core_state_sha = self._compute_core_state_sha256()
         found = False
         updated_proposals: list[RemediationProposal] = []
         for p in self.remediation_proposals:
             if p.proposal_id == proposal_id:
                 found = True
-                if p.approval_status == "rejected":
-                    raise ValueError(f"Cannot approve rejected proposal '{proposal_id}'")
-                updated_proposals.append(p.with_approval(approval_context))
+                if p.approval_status != "pending":
+                    raise ValueError(
+                        f"Cannot approve proposal '{proposal_id}' with status '{p.approval_status}'"
+                    )
+                updated_proposals.append(
+                    _construct_decided_proposal(
+                        p,
+                        approval_status="approved",
+                        approval_context=approval_context,
+                        bound_result_id=self.result_id,
+                        bound_result_contract_sha256=self.result_contract_sha256 or "",
+                        bound_core_state_sha256=core_state_sha,
+                    )
+                )
             else:
                 updated_proposals.append(p)
         if not found:
@@ -401,6 +857,47 @@ class ScientificResultContract:
             self,
             remediation_proposals=tuple(updated_proposals),
             result_contract_sha256=None,  # Recompute for updated proposal state
+        )
+
+    def reject_proposal(
+        self,
+        proposal_id: str,
+        approval_context: ApprovalContext,
+    ) -> ScientificResultContract:
+        """
+        F-02 Step 5 (Reject): Explicitly reject a pending proposal using an authenticated
+        ApprovalContext. Returns a new immutable ScientificResultContract preserving history.
+        """
+        if not isinstance(approval_context, ApprovalContext) or not approval_context.is_authenticated:
+            raise TypeError("reject_proposal requires an authenticated ApprovalContext")
+        core_state_sha = self._compute_core_state_sha256()
+        found = False
+        updated_proposals: list[RemediationProposal] = []
+        for p in self.remediation_proposals:
+            if p.proposal_id == proposal_id:
+                found = True
+                if p.approval_status != "pending":
+                    raise ValueError(
+                        f"Cannot reject proposal '{proposal_id}' with status '{p.approval_status}'"
+                    )
+                updated_proposals.append(
+                    _construct_decided_proposal(
+                        p,
+                        approval_status="rejected",
+                        approval_context=approval_context,
+                        bound_result_id=self.result_id,
+                        bound_result_contract_sha256=self.result_contract_sha256 or "",
+                        bound_core_state_sha256=core_state_sha,
+                    )
+                )
+            else:
+                updated_proposals.append(p)
+        if not found:
+            raise ValueError(f"Remediation proposal '{proposal_id}' not found on result '{self.result_id}'")
+        return replace(
+            self,
+            remediation_proposals=tuple(updated_proposals),
+            result_contract_sha256=None,
         )
 
     def reproduce_from_proposal(
@@ -412,9 +909,9 @@ class ScientificResultContract:
         new_result_id: Optional[str] = None,
     ) -> ScientificResultContract:
         """
-        F-02 Step 6 (Reproduce): Create a new result from an ALREADY-APPROVED proposal.
-        Strictly rejects pending or rejected proposals; preserves parent_result_sha256
-        and full diagnostic history.
+        F-02 Step 6 (Reproduce): Create a new result from an ALREADY-APPROVED, attested proposal.
+        Strictly rejects pending, rejected, or unattested proposals; preserves parent_result_sha256
+        and full diagnostic/approval history.
         """
         target = next((p for p in self.remediation_proposals if p.proposal_id == proposal_id), None)
         if target is None:
@@ -424,20 +921,39 @@ class ScientificResultContract:
                 f"F-02 Violation: Proposal '{proposal_id}' must be explicitly approved via "
                 f"approve_proposal() before reproduction (current status='{target.approval_status}')."
             )
+        core_state_sha = self._compute_core_state_sha256()
+        if (
+            not target.is_approval_attested
+            or target.bound_result_id != self.result_id
+            or target.bound_core_state_sha256 != core_state_sha
+        ):
+            raise ValueError(
+                f"F-02 Violation: Proposal '{proposal_id}' lacks valid operative approval attestation "
+                f"bound to result '{self.result_id}'."
+            )
 
+        approved_changes = _unfreeze_value(target.proposed_config_changes)
         merged_methods = dict(_unfreeze_value(self.methods_config))
+        merged_methods.update(approved_changes)
         if new_methods_config:
-            merged_methods.update(new_methods_config)
-        else:
-            merged_methods.update(_unfreeze_value(target.proposed_config_changes))
+            for key, val in new_methods_config.items():
+                if key in approved_changes and approved_changes[key] != val:
+                    raise ValueError(
+                        f"F-02 Violation: new_methods_config cannot override approved remediation key '{key}'."
+                    )
+                merged_methods[key] = val
 
         history_entry = {
             "parent_result_id": self.result_id,
             "parent_payload_sha256": self.payload_sha256,
             "parent_result_contract_sha256": self.result_contract_sha256,
+            "bound_pre_approval_contract_sha256": target.bound_result_contract_sha256,
             "proposal_id": target.proposal_id,
+            "approval_id": target.approval_id,
+            "approval_session_id": target.approval_session_id,
             "approved_by": target.approved_by,
             "auth_mechanism": target.auth_mechanism,
+            "approval_rationale": target.approval_rationale,
             "approved_at_utc": target.approved_at_utc,
             "proposed_config_changes": _unfreeze_value(target.proposed_config_changes),
             "original_diagnostics": [d.to_dict() for d in self.diagnostics],
