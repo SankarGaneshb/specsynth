@@ -25,6 +25,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { evaluateE2EGates, DEFAULT_PERF_BUDGETS } from './e2e_gates.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -372,21 +373,28 @@ async function main() {
 
     // A. Check Brand and Engine status
     let brandCheck = { hasLogo: false, hasMark: false, engineStatus: 'Unknown' };
-    for (let i = 0; i < 15; i++) {
+    for (let i = 0; i < 20; i++) {
       brandCheck = await cdp.evaluate(`
         (() => {
-          const brand = document.querySelector('header')?.innerText || '';
+          const header = document.querySelector('header');
+          const brand = header?.innerText || '';
+          const badge = header?.querySelector('[data-testid="engine-status-badge"]');
+          const attrStatus = badge?.getAttribute('data-engine-status');
+          const isConn = attrStatus === 'connected' ||
+            brand.includes('SpecSynth Engine') ||
+            brand.includes('Local Bridge') ||
+            brand.includes('Engine: SpecSynth') ||
+            brand.includes('Connected');
+          const isStandalone = attrStatus === 'standalone' || brand.includes('Standalone');
           return {
             hasLogo: brand.includes('PerandamΨ'),
             hasMark: brand.includes('PSI Space'),
-            engineStatus: (brand.includes('Local Bridge') || brand.includes('Engine: SpecSynth') || brand.includes('Connected'))
-              ? 'Connected'
-              : brand.includes('Standalone') ? 'Standalone' : 'Unknown'
+            engineStatus: isConn ? 'Connected' : isStandalone ? 'Standalone' : 'Unknown'
           };
         })()
       `);
       if (brandCheck.engineStatus === 'Connected') break;
-      await sleep(300);
+      await sleep(250);
     }
     console.log(`  * Header Branding    : ${brandCheck.hasLogo ? '✓ PASS' : '✗ FAIL'} (Brand: PerandamΨ, Mark: PSI Space)`);
     console.log(`  * Engine Heartbeat   : ${brandCheck.engineStatus === 'Connected' ? '✓ PASS' : '✗ FAIL'} (Status: ${brandCheck.engineStatus})`);
@@ -403,18 +411,23 @@ async function main() {
     `);
     console.log(`  * SkyCanvas Viewport : ${canvasCheck.ok ? '✓ PASS' : '✗ FAIL'} (${Math.round(canvasCheck.width)}x${Math.round(canvasCheck.height)} px)`);
 
-    // C. Check Dataset Switcher & Initial Count
-    const datasetCheck = await cdp.evaluate(`
-      (() => {
-        const select = document.querySelector('header select');
-        const countText = document.body.innerText.match(/Jump to Galaxy \\((\\d+)\\)/);
-        return {
-          currentDataset: select ? select.value : null,
-          nGalaxies: countText ? parseInt(countText[1], 10) : 0
-        };
-      })()
-    `);
-    console.log(`  * Dataset Active     : ✓ PASS (${datasetCheck.currentDataset}, ${datasetCheck.nGalaxies} galaxies)`);
+    // C. Wait for lazy-loaded initial dataset (GOODS-S Deep Mock >= 500 galaxies) & Check Dataset Switcher
+    let datasetCheck = { currentDataset: null, nGalaxies: 0 };
+    for (let i = 0; i < 120; i++) {
+      datasetCheck = await cdp.evaluate(`
+        (() => {
+          const select = document.querySelector('header select');
+          const countText = document.body.innerText.match(/Jump to Galaxy \\((\\d+)\\)/);
+          return {
+            currentDataset: select ? select.value : null,
+            nGalaxies: countText ? parseInt(countText[1], 10) : 0
+          };
+        })()
+      `);
+      if (datasetCheck.nGalaxies >= 500) break;
+      await sleep(50);
+    }
+    console.log(`  * Dataset Active     : ${datasetCheck.nGalaxies >= 500 ? '✓ PASS' : '✗ FAIL'} (${datasetCheck.currentDataset}, ${datasetCheck.nGalaxies} galaxies)`);
 
     // D. Open Galaxy Inspector via Galaxy Jump Dropdown
     console.log('  * Interacting: Selecting galaxy via Jump Dropdown...');
@@ -433,27 +446,47 @@ async function main() {
         return { ok: true, galaxyId: targetOption.value };
       })()
     `);
-    await sleep(600); // allow drawer transition
 
-    // E. Validate Galaxy Inspector & PhotometryBar
-    const inspectorCheck = await cdp.evaluate(`
-      (() => {
-        const inspector = document.querySelector('.galaxy-inspector') || document.querySelector('aside') || document.body;
-        const text = inspector.innerText;
-        const hasPhotometry = text.includes('F090W') && text.includes('F444W');
-        const hasSed = text.includes('SED') || text.includes('Rest (L_λ)') || text.includes('Obs (F_λ)');
-        const hasColor = text.includes('Color-Color') || text.includes('Diagnostic Track') || text.includes('F115W - F150W');
-        const hasSnr = text.includes('Status') || text.includes('σ') || text.includes('10 ks ETC');
-        return {
-          isOpen: text.includes('Redshift (z)') || text.includes('Observed Redshift'),
-          hasPhotometry,
-          hasSed,
-          hasColor,
-          hasSnr
-        };
-      })()
-    `);
+    // E. Validate Galaxy Inspector, Provenance Badge & PhotometryBar (poll for lazy chunk mount)
+    let inspectorCheck = {
+      isOpen: false,
+      hasPhotometry: false,
+      hasSed: false,
+      hasColor: false,
+      hasSnr: false,
+      hasProvenanceBadge: false,
+    };
+    for (let i = 0; i < 40; i++) {
+      inspectorCheck = await cdp.evaluate(`
+        (() => {
+          const inspector = document.querySelector('.galaxy-inspector') || document.querySelector('aside') || document.body;
+          const text = inspector.innerText;
+          const hasPhotometry = text.includes('F090W') && text.includes('F444W');
+          const hasSed = text.includes('SED') || text.includes('Rest (L_λ)') || text.includes('Obs (F_λ)');
+          const hasColor = text.includes('Color-Color') || text.includes('Diagnostic Track') || text.includes('F115W - F150W');
+          const hasSnr = text.includes('Status') || text.includes('σ') || text.includes('10 ks ETC');
+          const hasProvenanceBadge =
+            text.includes('CACHED REFERENCE') ||
+            text.includes('SIMULATION-DERIVED') ||
+            text.includes('ANALYTICAL MOCK') ||
+            text.includes('ILLUSTRATIVE DEMO') ||
+            text.includes('OBSERVATIONAL') ||
+            text.includes('UNKNOWN / UNVERIFIED');
+          return {
+            isOpen: text.includes('Redshift (z)') || text.includes('Observed Redshift'),
+            hasPhotometry,
+            hasSed,
+            hasColor,
+            hasSnr,
+            hasProvenanceBadge
+          };
+        })()
+      `);
+      if (inspectorCheck.isOpen && inspectorCheck.hasPhotometry && inspectorCheck.hasProvenanceBadge) break;
+      await sleep(50);
+    }
     console.log(`  * Inspector Drawer   : ${inspectorCheck.isOpen ? '✓ PASS' : '✗ FAIL'} (Drawer visible & mounted)`);
+    console.log(`  * Provenance Badge   : ${inspectorCheck.hasProvenanceBadge ? '✓ PASS' : '✗ FAIL'} (Evidence-only DataMode badge rendered)`);
     console.log(`  * PhotometryBar      : ${inspectorCheck.hasPhotometry ? '✓ PASS' : '✗ FAIL'} (All 6 NIRCam filters rendered)`);
     console.log(`  * S/N Detection Flags: ${inspectorCheck.hasSnr ? '✓ PASS' : '✗ FAIL'} (Secure/Marginal S/N badges computed)`);
     console.log(`  * SED Spectrum Plot  : ${inspectorCheck.hasSed ? '✓ PASS' : '✗ FAIL'} (Luminosity / Flux density frame present)`);
@@ -522,7 +555,7 @@ async function main() {
     `);
     await sleep(300);
 
-    // H. Test Dual Dataset Switcher (Switch to TNG-100 Calibration)
+    // H. Test Dual Dataset Switcher (Switch to lazy-loaded TNG-100 Calibration)
     console.log('  * Interacting: Switching dataset to TNG-100 Calibration (100 galaxies)...');
     const switchDatasetRes = await cdp.evaluate(`
       (() => {
@@ -533,14 +566,17 @@ async function main() {
         return true;
       })()
     `);
-    await sleep(600);
-
-    const switchedCount = await cdp.evaluate(`
-      (() => {
-        const match = document.body.innerText.match(/Jump to Galaxy \\((\\d+)\\)/);
-        return match ? parseInt(match[1], 10) : 0;
-      })()
-    `);
+    let switchedCount = 0;
+    for (let i = 0; i < 30; i++) {
+      switchedCount = await cdp.evaluate(`
+        (() => {
+          const match = document.body.innerText.match(/Jump to Galaxy \\((\\d+)\\)/);
+          return match ? parseInt(match[1], 10) : 0;
+        })()
+      `);
+      if (switchedCount >= 100 && switchedCount < 500) break;
+      await sleep(200);
+    }
     console.log(`  * Dataset Switched   : ${switchedCount >= 100 ? '✓ PASS' : '✗ FAIL'} (TNG-100 sample loaded with ${switchedCount} galaxies)`);
 
     // 6. Collect Performance & LoAF Metrics
@@ -599,23 +635,40 @@ async function main() {
     fs.writeFileSync(SCREENSHOT_PATH, Buffer.from(shot.data, 'base64'));
     console.log(`  ✓ Screenshot saved: ${SCREENSHOT_PATH} (${Math.round(shot.data.length / 1024)} KB)`);
 
-    // Assert overall health
-    const success =
-      brandCheck.hasLogo &&
-      canvasCheck.ok &&
-      inspectorCheck.hasPhotometry &&
-      switchedCount >= 100 &&
-      perfMetrics.cls < 0.1;
+    // Assert overall health across Tier 1 (Mandatory Functional) & Tier 2 (Mandatory Performance)
+    const gateResult = evaluateE2EGates(
+      {
+        brandCheck,
+        canvasCheck,
+        datasetCheck,
+        selectGalaxyRes,
+        inspectorCheck,
+        modalOpen,
+        modalCheck,
+        switchDatasetRes,
+        switchedCount,
+        perfMetrics,
+      },
+      DEFAULT_PERF_BUDGETS
+    );
 
     console.log('\n================================================================================');
-    if (success) {
-      console.log('  🎉 ALL E2E & LOAF PERFORMANCE VALIDATION CHECKS PASSED SUCCESSFULLY!');
+    console.log(`  [Tier 1] Mandatory Functional Gates : ${gateResult.functionalPassed ? '✓ PASS' : '✗ FAIL'}`);
+    for (const f of gateResult.functionalFailures) {
+      console.log(`    ✗ ${f}`);
+    }
+    console.log(`  [Tier 2] Mandatory Performance Gates: ${gateResult.performancePassed ? '✓ PASS' : '✗ FAIL'}`);
+    for (const f of gateResult.performanceFailures) {
+      console.log(`    ✗ ${f}`);
+    }
+    if (gateResult.passed) {
+      console.log('  🎉 ALL MANDATORY FUNCTIONAL & PERFORMANCE E2E RELEASE GATES PASSED!');
     } else {
-      console.log('  ⚠️ SOME E2E VALIDATION CHECKS FAILED.');
+      console.log('  ⚠️ E2E RELEASE GATE FAILED.');
     }
     console.log('================================================================================\n');
 
-    process.exit(success ? 0 : 1);
+    process.exit(gateResult.passed ? 0 : 1);
   } catch (err) {
     console.error('\n[FATAL ERROR during E2E Execution]:', err);
     process.exit(1);

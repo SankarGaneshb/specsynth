@@ -22,6 +22,7 @@ const cryptoHash = (buf: Buffer) => crypto.createHash('sha256').update(buf).dige
 import { fileURLToPath } from 'node:url';
 import { CANONICAL_MCP_TOOLS, verifySimulationAsset, verifyExternalTrustAnchor, computeFileSha256, TRUSTED_MANIFEST_REGISTRY, resolveSourceIdentity } from '../mcp_server.mjs';
 import { normalizeDataMode } from '../src/types/galaxy.ts';
+import { buildProvenanceExportManifest, resolveSourceProvenance } from '../src/utils/provenanceExport.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -321,4 +322,83 @@ test('PerandamΨ (F-04): normalizeDataMode Preserves observational and Fails Clo
   assert.equal(normalizeDataMode('live_computation'), 'unknown_unverified');
   assert.equal(normalizeDataMode('bogus_mode'), 'unknown_unverified');
   assert.equal(normalizeDataMode(null), 'unknown_unverified');
+});
+
+test('PerandamΨ (#40/#41): buildProvenanceExportManifest Preserves 5 Dimensions & Blocks Silent Promotion', () => {
+  const verifiedSimGalaxy: any = {
+    id: 'tng_424601',
+    redshift: 0.0,
+    av: 0.1,
+    ra: 53.15,
+    dec: -27.78,
+    data_mode: 'simulation_derived',
+    sentry_status: 'PRISTINE',
+    source_provenance: {
+      data_mode: 'simulation_derived',
+      simulation: 'IllustrisTNG-100-1',
+      snapshot: 99,
+      subhalo_id: 424601,
+      checksum_sha256: '8f5853a5fb4b5af9eaf2e67e39e9ce8c7bb04018d61c37b58d609f4731860c31',
+      verification_status: 'verified',
+      verified_authentic: true,
+      scientific_validation: 'tested',
+    },
+    execution_provenance: {
+      execution_mode: 'precomputed_cached',
+      executor: 'SpecSynth 3D Asset Store',
+      timestamp_utc: '2026-12-02T00:00:00Z',
+      parameters_applied: {},
+    },
+  };
+  const expVerified = buildProvenanceExportManifest(verifiedSimGalaxy);
+  assert.equal(expVerified.dimensions.data_classification, 'simulation_derived');
+  assert.equal(expVerified.dimensions.source_verification, 'verified');
+  assert.equal(expVerified.dimensions.scientific_validation, 'tested');
+  assert.equal(expVerified.source_provenance.verified_authentic, true);
+
+  // Unverified simulation_derived claim MUST fail closed to unknown_unverified in export
+  const unverifiedClaimGalaxy: any = {
+    ...verifiedSimGalaxy,
+    id: 'fake_sim',
+    source_provenance: {
+      data_mode: 'simulation_derived',
+      simulation: 'IllustrisTNG-100-1',
+      verification_status: 'declared',
+      verified_authentic: false,
+    },
+  };
+  const expFailClosed = buildProvenanceExportManifest(unverifiedClaimGalaxy);
+  assert.equal(expFailClosed.dimensions.data_classification, 'unknown_unverified');
+  assert.equal(expFailClosed.source_provenance.verified_authentic, false);
+
+  // Verified simulation_derived WITHOUT SHA-256 checksum MUST fail closed to unknown_unverified
+  const missingShaSimGalaxy: any = {
+    id: 'no_sha_sim',
+    redshift: 0.0,
+    data_mode: 'simulation_derived',
+    provenance_type: 'tng_catalog',
+    source_provenance: {
+      data_mode: 'simulation_derived',
+      simulation: 'IllustrisTNG-100-1',
+      verification_status: 'verified',
+      verified_authentic: true,
+      checksum_sha256: null,
+    },
+  };
+  const resolvedMissingSha = resolveSourceProvenance(missingShaSimGalaxy);
+  const expMissingSha = buildProvenanceExportManifest(missingShaSimGalaxy);
+  assert.equal(resolvedMissingSha.data_mode, 'unknown_unverified');
+  assert.equal(resolvedMissingSha.verified_authentic, false);
+  assert.equal(expMissingSha.dimensions.data_classification, 'unknown_unverified');
+  assert.equal(expMissingSha.source_provenance.verified_authentic, false);
+  assert.equal(expMissingSha.source_provenance.dataset_name, 'tng_catalog');
+
+  // Legacy live_computation MUST collapse to unknown_unverified in export
+  const legacyGalaxy: any = {
+    id: 'legacy_gal',
+    redshift: 1.0,
+    data_mode: 'live_computation',
+  };
+  const expLegacy = buildProvenanceExportManifest(legacyGalaxy);
+  assert.equal(expLegacy.dimensions.data_classification, 'unknown_unverified');
 });

@@ -1,34 +1,75 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, Suspense, lazy } from 'react';
 import { Navbar } from './components/Navbar';
 import { SkyCanvas } from './components/SkyCanvas';
-import { MilkyWayComparator3D } from './components/MilkyWayComparator3D';
-import { LightconeCanvas3D } from './components/LightconeCanvas3D';
 import { CosmicTimeScrubber } from './components/CosmicTimeScrubber';
-import { GalaxyInspector } from './components/GalaxyInspector';
-import { GuideModal } from './components/GuideModal';
-import { SentryAuditModal } from './components/SentryAuditModal';
-import { Galaxy, CatalogManifest, SkyColorMode, ViewportMode } from './types/galaxy';
-import rawGoodsSManifest from './data/tng_goods_s_mock_508.json';
-import rawTng100Manifest from './data/tng_100_calibration.json';
+import { Galaxy, CatalogManifest, FilterCurveData, SkyColorMode, ViewportMode } from './types/galaxy';
 import customGalaxiesData from './data/custom_galaxies.json';
-import { Sparkles, Layers, Box } from 'lucide-react';
+import { Layers } from 'lucide-react';
+
+const MilkyWayComparator3D = lazy(() =>
+  import('./components/MilkyWayComparator3D').then((m) => ({ default: m.MilkyWayComparator3D }))
+);
+const LightconeCanvas3D = lazy(() =>
+  import('./components/LightconeCanvas3D').then((m) => ({ default: m.LightconeCanvas3D }))
+);
+const GalaxyInspector = lazy(() =>
+  import('./components/GalaxyInspector').then((m) => ({ default: m.GalaxyInspector }))
+);
+const GuideModal = lazy(() =>
+  import('./components/GuideModal').then((m) => ({ default: m.GuideModal }))
+);
+const SentryAuditModal = lazy(() =>
+  import('./components/SentryAuditModal').then((m) => ({ default: m.SentryAuditModal }))
+);
 
 export type DatasetId = 'goods_s_mock' | 'tng_100';
 
-const DATASETS: Record<DatasetId, CatalogManifest> = {
-  goods_s_mock: rawGoodsSManifest as unknown as CatalogManifest,
-  tng_100: rawTng100Manifest as unknown as CatalogManifest,
+const DEFAULT_FIELD_CENTER: Record<DatasetId, { ra: number; dec: number; radius_deg: number }> = {
+  goods_s_mock: { ra: 53.15, dec: -27.78, radius_deg: 0.08 },
+  tng_100: { ra: 53.15, dec: -27.78, radius_deg: 0.05 },
 };
+
+const datasetCache: Partial<Record<DatasetId, CatalogManifest>> = {};
+const datasetInflight: Partial<Record<DatasetId, Promise<CatalogManifest>>> = {};
+
+function loadDatasetManifest(id: DatasetId): Promise<CatalogManifest> {
+  const cached = datasetCache[id];
+  if (cached) return Promise.resolve(cached);
+  const inflight = datasetInflight[id];
+  if (inflight) return inflight;
+  const p = (
+    id === 'goods_s_mock'
+      ? import('./data/tng_goods_s_mock_508.json')
+      : import('./data/tng_100_calibration.json')
+  )
+    .then((mod) => {
+      const manifest = mod.default as unknown as CatalogManifest;
+      datasetCache[id] = manifest;
+      return manifest;
+    })
+    .finally(() => {
+      delete datasetInflight[id];
+    });
+  datasetInflight[id] = p;
+  return p;
+}
+
+// Prefetch default dataset asynchronously without blocking initial shell render
+if (typeof window !== 'undefined') {
+  void loadDatasetManifest('goods_s_mock');
+}
 
 const customGalaxies: Galaxy[] = ((customGalaxiesData as any)?.galaxies || []) as Galaxy[];
 
 export const App: React.FC = () => {
   const [datasetId, setDatasetId] = useState<DatasetId>('goods_s_mock');
-  const manifest = DATASETS[datasetId];
-  const [galaxies, setGalaxies] = useState<Galaxy[]>(() => [
-    ...customGalaxies.map((g) => ({ ...g })),
-    ...manifest.galaxies.map((g) => ({ ...g }))
-  ]);
+  const [fieldCenter, setFieldCenter] = useState<{ ra: number; dec: number; radius_deg: number }>(
+    DEFAULT_FIELD_CENTER.goods_s_mock
+  );
+  const [filters, setFilters] = useState<FilterCurveData[]>([]);
+  const [galaxies, setGalaxies] = useState<Galaxy[]>(() => [...customGalaxies]);
+  const [isDatasetLoading, setIsDatasetLoading] = useState<boolean>(true);
+  const activeDatasetReqRef = useRef<DatasetId>('goods_s_mock');
   const [selectedGalaxy, setSelectedGalaxy] = useState<Galaxy | null>(null);
   const [resetTrigger, setResetTrigger] = useState<number>(0);
   const [isConnected, setIsConnected] = useState<boolean>(false);
@@ -37,10 +78,36 @@ export const App: React.FC = () => {
   const [colorMode, setColorMode] = useState<SkyColorMode>('rgb');
   const [viewportMode, setViewportMode] = useState<ViewportMode>('2d');
   const [previousViewportMode, setPreviousViewportMode] = useState<ViewportMode>('3d');
+  const [visited3D, setVisited3D] = useState<boolean>(false);
+  const [visitedTwin, setVisitedTwin] = useState<boolean>(false);
   const [discoveryMode, setDiscoveryMode] = useState<boolean>(false);
   const [scrubberZ, setScrubberZ] = useState<number>(0.0);
 
+  useEffect(() => {
+    let cancelled = false;
+    activeDatasetReqRef.current = datasetId;
+    setIsDatasetLoading(true);
+    loadDatasetManifest(datasetId)
+      .then((manifest) => {
+        if (cancelled || activeDatasetReqRef.current !== datasetId) return;
+        setFieldCenter(manifest.field_center || DEFAULT_FIELD_CENTER[datasetId]);
+        setFilters(manifest.filters || []);
+        setGalaxies([...customGalaxies, ...(manifest.galaxies || [])]);
+        setIsDatasetLoading(false);
+      })
+      .catch(() => {
+        if (!cancelled && activeDatasetReqRef.current === datasetId) {
+          setIsDatasetLoading(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [datasetId]);
+
   const handleViewportChange = (newMode: ViewportMode) => {
+    if (newMode === '3d') setVisited3D(true);
+    if (newMode === 'twin') setVisitedTwin(true);
     if (newMode !== viewportMode) {
       if (viewportMode !== 'twin') {
         setPreviousViewportMode(viewportMode);
@@ -49,13 +116,12 @@ export const App: React.FC = () => {
     }
   };
 
-  // Switch active dataset
+  // Switch active dataset (clear stale dataset galaxies immediately while next chunk loads)
   const handleSwitchDataset = (newId: DatasetId) => {
     setDatasetId(newId);
-    setGalaxies([
-      ...customGalaxies.map((g) => ({ ...g })),
-      ...DATASETS[newId].galaxies.map((g) => ({ ...g }))
-    ]);
+    setFieldCenter(DEFAULT_FIELD_CENTER[newId]);
+    setFilters([]);
+    setGalaxies([...customGalaxies]);
     setSelectedGalaxy(null);
     setResetTrigger((prev) => prev + 1);
   };
@@ -158,48 +224,64 @@ export const App: React.FC = () => {
       />
 
       {/* Beginner & Student Guide Modal */}
-      <GuideModal isOpen={isGuideOpen} onClose={() => setIsGuideOpen(false)} />
+      {isGuideOpen && (
+        <Suspense fallback={null}>
+          <GuideModal isOpen={isGuideOpen} onClose={() => setIsGuideOpen(false)} />
+        </Suspense>
+      )}
 
       {/* Scientific Sentry 4-Tier QA Audit Modal */}
-      <SentryAuditModal isOpen={isAuditOpen} onClose={() => setIsAuditOpen(false)} isConnected={isConnected} />
+      {isAuditOpen && (
+        <Suspense fallback={null}>
+          <SentryAuditModal isOpen={isAuditOpen} onClose={() => setIsAuditOpen(false)} isConnected={isConnected} />
+        </Suspense>
+      )}
 
-      {/* Main Sky & Inspector Area: Persistent Viewports (Zero WebGL Context Churn) */}
+      {/* Main Sky & Inspector Area: Persistent Viewports (Zero WebGL Context Churn once visited) */}
       <div className="flex-1 relative flex overflow-hidden">
         {/* 3D Galaxy Stage (Milky Way Comparator) */}
-        <div className={`flex-1 h-full relative ${viewportMode === 'twin' ? 'block' : 'hidden'}`}>
-          <MilkyWayComparator3D
-            galaxy={selectedGalaxy || galaxies[0]}
-            allGalaxies={galaxies}
-            onSelectGalaxy={(g) => handleSelectGalaxy(g)}
-            onClose={() => handleViewportChange(previousViewportMode)}
-            onCloseLabel={previousViewportMode === '3d' ? 'Back to 3D Lightcone' : 'Back to 2D Sky'}
-            isActive={viewportMode === 'twin'}
-          />
-        </div>
+        {(visitedTwin || viewportMode === 'twin') && (selectedGalaxy || galaxies[0]) && (
+          <div className={`flex-1 h-full relative ${viewportMode === 'twin' ? 'block' : 'hidden'}`}>
+            <Suspense fallback={null}>
+              <MilkyWayComparator3D
+                galaxy={selectedGalaxy || galaxies[0]}
+                allGalaxies={galaxies}
+                onSelectGalaxy={(g) => handleSelectGalaxy(g)}
+                onClose={() => handleViewportChange(previousViewportMode)}
+                onCloseLabel={previousViewportMode === '3d' ? 'Back to 3D Lightcone' : 'Back to 2D Sky'}
+                isActive={viewportMode === 'twin'}
+              />
+            </Suspense>
+          </div>
+        )}
 
         {/* 3D Cosmological Lightcone Canvas & Progenitor Trajectories */}
-        <div className={`flex-1 h-full relative ${viewportMode === '3d' ? 'block' : 'hidden'}`}>
-          <LightconeCanvas3D
-            galaxies={galaxies}
-            selectedGalaxy={selectedGalaxy}
-            onSelectGalaxy={handleSelectGalaxy}
-            centerRa={manifest.field_center.ra}
-            centerDec={manifest.field_center.dec}
-            fieldRadius={manifest.field_center.radius_deg}
-            resetTrigger={resetTrigger}
-            colorMode={colorMode}
-            discoveryMode={discoveryMode}
-            scrubberZ={scrubberZ}
-            onScrubberChange={handleScrubberChange}
-            isActive={viewportMode === '3d'}
-          />
-          <CosmicTimeScrubber
-            currentRedshift={scrubberZ}
-            onRedshiftChange={handleScrubberChange}
-            minZ={0.0}
-            maxZ={8.5}
-          />
-        </div>
+        {(visited3D || viewportMode === '3d') && (
+          <div className={`flex-1 h-full relative ${viewportMode === '3d' ? 'block' : 'hidden'}`}>
+            <Suspense fallback={null}>
+              <LightconeCanvas3D
+                galaxies={galaxies}
+                selectedGalaxy={selectedGalaxy}
+                onSelectGalaxy={handleSelectGalaxy}
+                centerRa={fieldCenter.ra}
+                centerDec={fieldCenter.dec}
+                fieldRadius={fieldCenter.radius_deg}
+                resetTrigger={resetTrigger}
+                colorMode={colorMode}
+                discoveryMode={discoveryMode}
+                scrubberZ={scrubberZ}
+                onScrubberChange={handleScrubberChange}
+                isActive={viewportMode === '3d'}
+              />
+            </Suspense>
+            <CosmicTimeScrubber
+              currentRedshift={scrubberZ}
+              onRedshiftChange={handleScrubberChange}
+              minZ={0.0}
+              maxZ={8.5}
+            />
+          </div>
+        )}
 
         {/* 2D Projected Sky Canvas */}
         <div className={`flex-1 h-full relative ${viewportMode === '2d' ? 'block' : 'hidden'}`}>
@@ -207,9 +289,9 @@ export const App: React.FC = () => {
             galaxies={galaxies}
             selectedGalaxy={selectedGalaxy}
             onSelectGalaxy={handleSelectGalaxy}
-            centerRa={manifest.field_center.ra}
-            centerDec={manifest.field_center.dec}
-            fieldRadius={manifest.field_center.radius_deg}
+            centerRa={fieldCenter.ra}
+            centerDec={fieldCenter.dec}
+            fieldRadius={fieldCenter.radius_deg}
             resetTrigger={resetTrigger}
             colorMode={colorMode}
             discoveryMode={discoveryMode}
@@ -224,26 +306,30 @@ export const App: React.FC = () => {
             </span>
             <span className="text-slate-500">•</span>
             <span className="text-slate-400">
-              RA {manifest.field_center.ra.toFixed(2)}°, Dec {manifest.field_center.dec.toFixed(2)}°
+              RA {fieldCenter.ra.toFixed(2)}°, Dec {fieldCenter.dec.toFixed(2)}°
             </span>
             <span className="text-slate-500">•</span>
-            <span className="text-amber-400 font-bold">{galaxies.length} galaxies</span>
+            <span className="text-amber-400 font-bold">
+              {isDatasetLoading ? `${galaxies.length}+ loading...` : `${galaxies.length} galaxies`}
+            </span>
           </div>
         </div>
 
         {/* Slide-over Galaxy Inspector */}
         {selectedGalaxy && viewportMode !== 'twin' && (
-          <GalaxyInspector
-            galaxy={selectedGalaxy}
-            allGalaxies={galaxies}
-            filters={manifest.filters}
-            onClose={() => setSelectedGalaxy(null)}
-            onUpdateGalaxy={handleUpdateGalaxy}
-            onOpenGalaxyTwin={() => handleViewportChange('twin')}
-            externalZ={scrubberZ}
-            onExternalZChange={handleScrubberChange}
-            isConnected={isConnected}
-          />
+          <Suspense fallback={null}>
+            <GalaxyInspector
+              galaxy={selectedGalaxy}
+              allGalaxies={galaxies}
+              filters={filters}
+              onClose={() => setSelectedGalaxy(null)}
+              onUpdateGalaxy={handleUpdateGalaxy}
+              onOpenGalaxyTwin={() => handleViewportChange('twin')}
+              externalZ={scrubberZ}
+              onExternalZChange={handleScrubberChange}
+              isConnected={isConnected}
+            />
+          </Suspense>
         )}
       </div>
     </div>

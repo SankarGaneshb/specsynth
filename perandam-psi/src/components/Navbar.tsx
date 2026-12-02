@@ -240,7 +240,11 @@ export const Navbar: React.FC<NavbarProps> = ({
         {/* Global Catalog Sentry QA Status (Click to inspect 4-tier audit) */}
         <button
           onClick={onOpenAudit}
-          title={`Catalog Sentry: ${galaxies.length - anomalies.length} pristine objects, ${anomalies.length} quarantined anomalies (${((1 - anomalies.length / galaxies.length) * 100).toFixed(1)}% invariant compliance). Click to view full 4-tier audit.`}
+          title={
+            galaxies.length > 0
+              ? `Catalog Sentry: ${galaxies.length - anomalies.length} pristine objects, ${anomalies.length} quarantined anomalies (${((1 - anomalies.length / galaxies.length) * 100).toFixed(1)}% invariant compliance). Click to view full 4-tier audit.`
+              : 'Catalog Sentry: Loading catalog...'
+          }
           className="hidden sm:flex items-center space-x-1.5 px-2.5 py-1 rounded-full bg-cosmos-950/90 hover:bg-cosmos-800 border border-cosmos-700 text-slate-300 shadow-sm cursor-pointer transition"
         >
           <ShieldCheck className="w-3.5 h-3.5 text-cyan-400" />
@@ -249,6 +253,8 @@ export const Navbar: React.FC<NavbarProps> = ({
 
         {/* Engine Connectivity Indicator (Truth in Labeling) */}
         <div
+          data-testid="engine-status-badge"
+          data-engine-status={isConnected ? 'connected' : 'standalone'}
           title={
             isConnected
               ? 'SpecSynth In-Flight Computational Synthesis Engine Connected (:8000). Active Python GEMM backend evaluating matrix contractions in real time via BLAS.'

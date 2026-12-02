@@ -15,12 +15,12 @@ jobs:
 
     steps:
     - name: Checkout repository
-      uses: actions/checkout@v4
+      uses: actions/checkout@v6
       with:
         fetch-depth: 0 # Full git history ensures P0 baseline 8e36648 is reachable
 
     - name: Set up Python ${{ matrix.python-version }}
-      uses: actions/setup-python@v5
+      uses: actions/setup-python@v6
       with:
         python-version: ${{ matrix.python-version }}
         cache: 'pip'
@@ -43,7 +43,7 @@ jobs:
         python scripts/verify_frozen_baseline.py --output baseline_verification_report.json
 
     - name: Archive Frozen Baseline Verification Evidence
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v6
       if: matrix.python-version == '3.12'
       with:
         name: baseline-verification-report
@@ -65,19 +65,19 @@ jobs:
     runs-on: ubuntu-latest
     steps:
     - name: Checkout repository
-      uses: actions/checkout@v4
+      uses: actions/checkout@v6
       with:
         fetch-depth: 0 # Full git history ensures P0 baseline 8e36648 is reachable
 
     - name: Set up Node.js
-      uses: actions/setup-node@v4
+      uses: actions/setup-node@v7
       with:
         node-version: 22
         cache: 'npm'
         cache-dependency-path: perandam-psi/package-lock.json
 
     - name: Set up Python for SpecSynth & HDF5 Verification
-      uses: actions/setup-python@v5
+      uses: actions/setup-python@v6
       with:
         python-version: "3.12"
         cache: 'pip'

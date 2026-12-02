@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { Galaxy, FilterCurveData, DataMode, ExecutionMode, ExecutionProvenance, normalizeDataMode } from '../types/galaxy';
+import { Galaxy, FilterCurveData, DataMode, ExecutionMode, ExecutionProvenance } from '../types/galaxy';
+import { resolveSourceProvenance } from '../utils/provenanceExport';
 import { forwardModelGalaxy } from '../utils/physics';
 import { SedPlot } from './SedPlot';
 import { ColorColorPlot } from './ColorColorPlot';
@@ -106,15 +107,8 @@ export const GalaxyInspector: React.FC<GalaxyInspectorProps> = ({
   const baselineZ = originGalaxy.redshift;
   const baselineAv = originGalaxy.av;
 
-  // Source Data Mode is derived strictly from origin data (never from isConnected or 3D existence alone!)
-  let sourceDataMode: DataMode = 'unknown_unverified';
-  if (originGalaxy.source_provenance?.data_mode) {
-    sourceDataMode = normalizeDataMode(originGalaxy.source_provenance.data_mode);
-  } else if (originGalaxy.data_mode) {
-    sourceDataMode = normalizeDataMode(originGalaxy.data_mode);
-  } else if (originGalaxy.is_synthetic_scenario || originGalaxy.galaxy3d?.geometry_source === 'procedural_illustrative') {
-    sourceDataMode = 'analytical_mock';
-  }
+  // Source Data Mode is derived strictly via shared Rule 2 resolver (never from isConnected or 3D existence alone!)
+  const sourceDataMode: DataMode = resolveSourceProvenance(originGalaxy).data_mode;
 
   const modeBadgeStyles: Record<DataMode, { label: string; badge: string; drawerBadge: string }> = {
     simulation_derived: {

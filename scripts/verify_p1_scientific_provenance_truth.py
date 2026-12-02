@@ -456,6 +456,13 @@ def run_audit() -> Dict[str, Any]:
     report = {
         "timestamp_utc": datetime.now(timezone.utc).isoformat(),
         "commit_sha": head_sha,
+        "evidence_lineage": {
+            "tested_implementation_commit": head_sha,
+            "lineage_note": (
+                "commit_sha identifies the exact implementation commit audited by this harness. "
+                "A follow-up chore(evidence) commit recording this JSON has commit_sha as its git parent."
+            ),
+        },
         "milestone": "P1 / Issue #33",
         "overall_status": overall_status,
         "passed_criteria": passed_checks,

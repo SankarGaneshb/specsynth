@@ -166,7 +166,7 @@ To ensure complete transparency and zero ambiguity, the exact test execution met
 ### 2. Local Full Development Environment (with SciPy, Dual MCP, and Scientific Truth Verification)
 * **Status**: **349 passed, 1 skipped (Fortran FSPS binary), 0 failed** in 127.85s.
 * **Dedicated Scientific Truth Tests**: `tests/test_scientific_provenance_truth.py` passed **15/15 behavioral & negative tests**.
-* **PerandamΨ Node Tests**: `npm --prefix perandam-psi test` passed **42/42 tests** (including dedicated provenance, F-04 DataMode normalization, F-06 trust-anchor, and race-condition tests).
+* **PerandamΨ Node Tests**: `npm --prefix perandam-psi test` passed **48/48 tests** (including dedicated provenance, F-04 DataMode normalization, F-06 trust-anchor, #41 E2E release-gate, export parity, and race-condition tests).
 * **Headless Chrome CDP E2E & LoAF Suite**: `node perandam-psi/test/e2e_loaf.mjs` passed with verified full-page screenshot capture.
 * **Issue #33 Verification**: `python scripts/verify_p1_scientific_provenance_truth.py` passed **7/7 criteria** (`benchmark_scientific_provenance_truth.json`).
 * **Frozen Baseline**: `python scripts/verify_frozen_baseline.py` status **CONFORMANT** (0 unauthorized modified core files).

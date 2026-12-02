@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { X, Check, Copy, ShieldCheck, Database, Cpu, Atom, Sparkles, Sliders, Activity, AlertCircle } from 'lucide-react';
-import { Galaxy, DataMode, ExecutionMode, SourceProvenance, ExecutionProvenance, normalizeDataMode } from '../types/galaxy';
+import { X, Check, Copy, Download, ShieldCheck, Database, Cpu, Atom, Sparkles, Sliders, Activity, AlertCircle } from 'lucide-react';
+import { Galaxy, DataMode, ExecutionMode, ExecutionProvenance } from '../types/galaxy';
+import { buildProvenanceExportManifest, resolveSourceProvenance } from '../utils/provenanceExport';
 
 interface ProvenanceModalProps {
   galaxy: Galaxy | null;
@@ -22,25 +23,11 @@ export const ProvenanceModal: React.FC<ProvenanceModalProps> = ({
 
   if (!isOpen || !galaxy) return null;
 
-  // 1. Extract Source Provenance strictly from evidence (never infer verified_authentic or default to cached_reference)
-  const gProv = galaxy.provenance as any;
-  const gSrc = galaxy.source_provenance as any;
-  const sourceProv: SourceProvenance = galaxy.source_provenance || {
-    data_mode: galaxy.data_mode || 'unknown_unverified',
-    simulation: galaxy.provenance?.simulation || gProv?.source_name || null,
-    snapshot: gProv?.snapshot ?? (galaxy.galaxy3d?.provenance?.snapshot ?? null),
-    subhalo_id: galaxy.subhalo_id || null,
-    dataset_name: galaxy.provenance_type || gProv?.dataset_name || null,
-    checksum_sha256: gProv?.manifest_hash || (galaxy.galaxy3d?.provenance as any)?.sha256 || gSrc?.checksum_sha256 || null,
-    content_sha256: gSrc?.content_sha256 || null,
-    expected_sha256: gSrc?.expected_sha256 || null,
-    verification_status: gSrc?.verification_status || gProv?.verification_status || 'unknown',
-    verified_authentic: Boolean(gSrc?.verified_authentic === true && gSrc?.verification_status === 'verified'),
-  };
-
-  const effectiveSourceMode: DataMode = normalizeDataMode(sourceProv.data_mode);
-  const sourceIdentity = (sourceProv as any).source_identity || null;
-  const scientificValidation: string = (sourceProv as any).scientific_validation || 'not_assessed';
+  // 1. Extract Source Provenance via shared Rule 2 fail-closed resolver (identical to export JSON)
+  const sourceProv = resolveSourceProvenance(galaxy);
+  const effectiveSourceMode: DataMode = sourceProv.data_mode;
+  const sourceIdentity = sourceProv.source_identity;
+  const scientificValidation: string = sourceProv.scientific_validation;
 
   // 2. Extract Execution Provenance strictly from recorded execution metadata (never synthesize timestamps/endpoints/latency)
   const recordedExec: ExecutionProvenance | null = activeExecution || galaxy.execution_provenance || null;
@@ -164,76 +151,22 @@ export const ProvenanceModal: React.FC<ProvenanceModalProps> = ({
     (g3d?.components?.dark_matter?.count as number | undefined);
 
   // Full Provenance Document (evidence-only, no fabricated fields)
-  const fullProvenanceManifest = {
-    schema_version: '2.0.0',
-    galaxy_id: galaxy.id,
-    dimensions: {
-      source_identity: sourceIdentity || {
-        canonical_family: sourceProv.simulation || 'Not Declared in Record',
-        snapshot: sourceProv.snapshot ?? null,
-        subhalo_id: sourceProv.subhalo_id ?? null,
-      },
-      source_verification: sourceProv.verification_status || 'unknown',
-      data_classification: effectiveSourceMode,
-      execution_provenance: recordedExec ? {
-        execution_mode: recordedExec.execution_mode,
-        executor: recordedExec.executor,
-        backend_url: recordedExec.backend_url ?? null,
-        latency_ms: recordedExec.latency_ms ?? null,
-        timestamp_utc: recordedExec.timestamp_utc || null,
-        is_dynamic_override: recordedExec.is_dynamic_override ?? false,
-        parameters_applied: recordedExec.parameters_applied || {},
-      } : null,
-      scientific_validation: scientificValidation,
-    },
-    source_provenance: {
-      data_mode: effectiveSourceMode,
-      simulation: sourceProv.simulation || 'Not Declared in Record',
-      snapshot: sourceProv.snapshot ?? 'Not Declared in Record',
-      subhalo_id: sourceProv.subhalo_id || 'Not Declared in Record',
-      dataset_name: sourceProv.dataset_name || 'Not Declared in Record',
-      checksum_sha256: sourceProv.checksum_sha256 || 'Not Recorded',
-      verification_status: sourceProv.verification_status || 'unknown',
-      verified_authentic: Boolean(sourceProv.verified_authentic === true && sourceProv.verification_status === 'verified'),
-    },
-    execution_provenance: recordedExec ? {
-      execution_mode: effectiveExecMode,
-      executor: recordedExec.executor,
-      backend_url: recordedExec.backend_url ?? 'Not Recorded',
-      latency_ms: recordedExec.latency_ms ?? null,
-      timestamp_utc: recordedExec.timestamp_utc || 'Not Recorded',
-      is_dynamic_override: recordedExec.is_dynamic_override ?? false,
-      parameters_applied: recordedExec.parameters_applied || {},
-    } : {
-      execution_mode: 'Not Recorded',
-      executor: 'Not Recorded',
-      backend_url: 'Not Recorded',
-      latency_ms: null,
-      timestamp_utc: 'Not Recorded',
-      is_dynamic_override: false,
-      parameters_applied: {},
-    },
-    cosmology: galaxy.provenance?.cosmology ? {
-      model: 'FlatLambdaCDM',
-      H0: (galaxy.provenance.cosmology as any)?.h0 ?? (galaxy.provenance.cosmology as any)?.H0,
-      Om0: (galaxy.provenance.cosmology as any)?.om0 ?? (galaxy.provenance.cosmology as any)?.Om0,
-      Ol0: (galaxy.provenance.cosmology as any)?.ol0 ?? (galaxy.provenance.cosmology as any)?.Ol0,
-      source: (galaxy.provenance as any)?.cosmology_source || 'Declared in Catalog Metadata',
-    } : 'Not Declared in Record',
-    particle_accounting: {
-      star_particles: starCount ?? 'Not Declared in Record',
-      gas_particles: gasCount ?? 'Not Declared in Record',
-      dark_matter_particles: dmCount ?? 'Not Declared in Record',
-      coordinate_frame: 'physical_rest (kpc)',
-    },
-    sentry_status: galaxy.sentry_status || 'Not Recorded',
-    truth_in_labeling: 'Strict non-promotion invariant enforced: source identity, verification, data classification, execution provenance, and scientific validation are tracked independently.',
-  };
+  const fullProvenanceManifest = buildProvenanceExportManifest(galaxy, recordedExec);
 
   const handleCopyManifest = () => {
     navigator.clipboard.writeText(JSON.stringify(fullProvenanceManifest, null, 2));
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
+  };
+
+  const handleDownloadManifest = () => {
+    const blob = new Blob([JSON.stringify(fullProvenanceManifest, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${galaxy.id.replace(/[^a-zA-Z0-9_-]/g, '_')}_provenance.json`;
+    a.click();
+    URL.revokeObjectURL(url);
   };
 
   return (
@@ -503,13 +436,22 @@ export const ProvenanceModal: React.FC<ProvenanceModalProps> = ({
 
         {/* Footer */}
         <div className="p-3.5 border-t border-cosmos-800 bg-cosmos-950/80 flex items-center justify-between">
-          <button
-            onClick={handleCopyManifest}
-            className="flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-cosmos-800 hover:bg-cosmos-700 text-slate-200 font-medium text-xs transition-colors cursor-pointer"
-          >
-            {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-            <span>{copied ? 'Copied Manifest JSON!' : 'Copy Full Manifest JSON'}</span>
-          </button>
+          <div className="flex items-center space-x-2">
+            <button
+              onClick={handleCopyManifest}
+              className="flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-cosmos-800 hover:bg-cosmos-700 text-slate-200 font-medium text-xs transition-colors cursor-pointer"
+            >
+              {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+              <span>{copied ? 'Copied Manifest JSON!' : 'Copy Full Manifest JSON'}</span>
+            </button>
+            <button
+              onClick={handleDownloadManifest}
+              className="flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-cosmos-800 hover:bg-cosmos-700 text-slate-200 font-medium text-xs transition-colors cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>Export JSON</span>
+            </button>
+          </div>
           <button
             onClick={onClose}
             className="px-4 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-xs transition-colors cursor-pointer"

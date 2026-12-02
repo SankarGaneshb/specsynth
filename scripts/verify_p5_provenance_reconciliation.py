@@ -278,7 +278,23 @@ def audit_milestone_p5() -> dict:
     }
     print("  [PASS] Reviewer readiness assessment claims reconciled and verified.")
 
-    # Write benchmark JSON
+    # Write benchmark JSON with explicit commit lineage
+    head_sha = "unknown"
+    try:
+        head_res = subprocess.run(["git", "rev-parse", "HEAD"], cwd=str(REPO_ROOT), capture_output=True, text=True)
+        if head_res.returncode == 0:
+            head_sha = head_res.stdout.strip()
+    except Exception:
+        pass
+    results["tested_implementation_commit"] = head_sha
+    results["evidence_lineage"] = {
+        "tested_implementation_commit": head_sha,
+        "lineage_note": (
+            "tested_implementation_commit identifies the exact implementation commit audited. "
+            "A follow-up chore(evidence) commit recording this JSON has that commit as its git parent."
+        ),
+    }
+
     benchmark_file = REPO_ROOT / "benchmark_provenance_claim_reconciliation.json"
     with open(benchmark_file, "w", encoding="utf-8") as f:
         json.dump(results, f, indent=2)

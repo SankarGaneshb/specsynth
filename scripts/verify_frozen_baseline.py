@@ -87,10 +87,20 @@ def main() -> int:
     print(f"Overall Compliance Status     : {res.status}")
     print("=" * 80)
 
-    # Save machine-readable report
+    # Save machine-readable report with explicit implementation vs. evidence-commit lineage
+    report_payload = res.to_dict()
+    report_payload["evidence_lineage"] = {
+        "tested_implementation_commit": res.tested_commit_sha,
+        "baseline_commit": res.baseline_sha,
+        "lineage_note": (
+            "tested_commit_sha identifies the exact implementation commit audited against the frozen P0 baseline. "
+            "If a subsequent chore(evidence) commit records updated report JSONs without altering source files, "
+            "that evidence commit's parent is tested_commit_sha."
+        ),
+    }
     output_path = args.output.resolve()
     with open(output_path, "w", encoding="utf-8") as f:
-        json.dump(res.to_dict(), f, indent=2)
+        json.dump(report_payload, f, indent=2)
     print(f"Machine-readable audit report written to: {output_path}")
 
     if args.strict and not res.passed:
