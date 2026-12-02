@@ -1,6 +1,6 @@
 {
   "baseline_sha": "8e36648d7bad3959cdd8ed32c0232f0370fec461",
-  "tested_commit_sha": "fb3e35b709ea7e424b2ac10f9d85a34c915c0571",
+  "tested_commit_sha": "04e64760e4f9ff8b412bb53206587a3ad062ee90",
   "tested_branch": "main",
   "is_shallow_clone": false,
   "status": "CONFORMANT",
@@ -74,7 +74,7 @@
     {
       "file_path": "specsynth/contracts/__init__.py",
       "change_type": "M",
-      "lines_added": 71,
+      "lines_added": 75,
       "lines_deleted": 0,
       "milestone": "P0",
       "issue": "#14",
@@ -83,7 +83,7 @@
     {
       "file_path": "specsynth/contracts/data_mode.py",
       "change_type": "A",
-      "lines_added": 1160,
+      "lines_added": 1180,
       "lines_deleted": 0,
       "milestone": "P5",
       "issue": "#32",
@@ -128,7 +128,7 @@
     {
       "file_path": "specsynth/contracts/result.py",
       "change_type": "A",
-      "lines_added": 505,
+      "lines_added": 1021,
       "lines_deleted": 0,
       "milestone": "P5",
       "issue": "#35",
@@ -191,7 +191,7 @@
     {
       "file_path": "specsynth/mcp/server.py",
       "change_type": "M",
-      "lines_added": 697,
+      "lines_added": 706,
       "lines_deleted": 120,
       "milestone": "P4",
       "issue": "#18",
@@ -250,5 +250,5 @@
     "python_version": "3.13.1",
     "git_available": true
   },
-  "timestamp_utc": "2026-11-30T11:25:18Z"
+  "timestamp_utc": "2026-12-02T10:53:46Z"
 }

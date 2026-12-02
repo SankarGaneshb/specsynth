@@ -2,17 +2,19 @@
   "milestone": "P5",
   "issue": "#32",
   "title": "End-to-End Data-Mode Provenance & Claim Reconciliation",
-  "timestamp_utc": "2026-11-28T09:34:20.286283+00:00",
+  "timestamp_utc": "2026-12-02T10:53:36.717953+00:00",
   "checks": {
     "datamode_enumeration": {
       "status": "PASS",
       "modes": [
-        "illustrative_demo",
-        "analytical_mock",
+        "simulation_derived",
+        "observational",
         "cached_reference",
-        "live_computation",
-        "simulation_derived"
-      ]
+        "analytical_mock",
+        "unknown_unverified",
+        "illustrative_demo"
+      ],
+      "live_computation_rejected": true
     },
     "non_promotion_invariant": {
       "status": "PASS",
@@ -35,8 +37,8 @@
     "frozen_baseline_conformance": {
       "status": "PASS",
       "baseline_sha": "8e36648d7bad",
-      "head_sha": "bd12c560cece",
-      "modified_core_files": 19,
+      "head_sha": "04e64760e4f9",
+      "modified_core_files": 22,
       "unauthorized_core_files": 0
     },
     "reviewer_readiness_reconciliation": {
