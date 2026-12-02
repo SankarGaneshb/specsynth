@@ -1,6 +1,6 @@
 {
   "baseline_sha": "8e36648d7bad3959cdd8ed32c0232f0370fec461",
-  "tested_commit_sha": "04e64760e4f9ff8b412bb53206587a3ad062ee90",
+  "tested_commit_sha": "eee0f15e88ecc0f2842c8852878a27504535bb24",
   "tested_branch": "main",
   "is_shallow_clone": false,
   "status": "CONFORMANT",
@@ -250,5 +250,10 @@
     "python_version": "3.13.1",
     "git_available": true
   },
-  "timestamp_utc": "2026-12-02T10:53:46Z"
+  "timestamp_utc": "2026-12-02T13:13:18Z",
+  "evidence_lineage": {
+    "tested_implementation_commit": "eee0f15e88ecc0f2842c8852878a27504535bb24",
+    "baseline_commit": "8e36648d7bad3959cdd8ed32c0232f0370fec461",
+    "lineage_note": "tested_commit_sha identifies the exact implementation commit audited against the frozen P0 baseline. If a subsequent chore(evidence) commit records updated report JSONs without altering source files, that evidence commit's parent is tested_commit_sha."
+  }
 }
