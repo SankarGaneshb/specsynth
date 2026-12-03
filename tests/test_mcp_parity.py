@@ -330,28 +330,34 @@ def test_issue_40_end_to_end_api_mcp_parity(tmp_path):
     from http.server import HTTPServer
     from specsynth.mcp.bridge import BridgeHTTPHandler
 
+    def _zarr_put(grp, name: str, arr: np.ndarray) -> None:
+        if hasattr(grp, "create_dataset"):
+            grp.create_dataset(name, data=arr, overwrite=True)
+        else:
+            grp.create_array(name, data=arr)
+
     # Build a small real Zarr store in tmp_path to exercise /api/audit and /api/inspect?base=...
     zbase = tmp_path / "zarr_smoke"
     g_in = zarr.open_group(str(zbase / "galaxies.zarr"), mode="w")
     sfh = np.ones((25, 10), dtype=np.float32) * 1e7
-    g_in.create_array("sfh", data=sfh)
-    g_in.create_array("tau_diffuse", data=np.full(25, 0.3, dtype=np.float32))
-    g_in.create_array("tau_birth", data=np.full(25, 0.6, dtype=np.float32))
+    _zarr_put(g_in, "sfh", sfh)
+    _zarr_put(g_in, "tau_diffuse", np.full(25, 0.3, dtype=np.float32))
+    _zarr_put(g_in, "tau_birth", np.full(25, 0.6, dtype=np.float32))
 
     g_ssp = zarr.open_group(str(zbase / "ssp.zarr"), mode="w")
     g_ssp.attrs["model"] = "toy"
     wave = np.linspace(1000.0, 50000.0, 50, dtype=np.float32)
-    g_ssp.create_array("wave", data=wave)
-    g_ssp.create_array("ages", data=np.linspace(1e6, 1e9, 10, dtype=np.float32))
-    g_ssp.create_array("mets", data=np.array([0.02], dtype=np.float32))
-    g_ssp.create_array("ssp", data=np.ones((10, 50), dtype=np.float32) * 1e-3)
+    _zarr_put(g_ssp, "wave", wave)
+    _zarr_put(g_ssp, "ages", np.linspace(1e6, 1e9, 10, dtype=np.float32))
+    _zarr_put(g_ssp, "mets", np.array([0.02], dtype=np.float32))
+    _zarr_put(g_ssp, "ssp", np.ones((10, 50), dtype=np.float32) * 1e-3)
 
     g_out = zarr.open_group(str(zbase / "spectra.zarr"), mode="w")
     g_out.attrs["redshift"] = 2.5
     g_out.attrs["igm"] = True
     g_out.attrs["filters"] = ["jwst_f090w", "jwst_f150w", "jwst_f200w", "jwst_f277w", "jwst_f356w", "jwst_f444w"]
     phot_grid = np.random.default_rng(42).uniform(20.0, 26.0, (25, 6)).astype(np.float32)
-    g_out.create_array("photometry", data=phot_grid)
+    _zarr_put(g_out, "photometry", phot_grid)
 
     py_server = SpecsynthMCPServer()
     BridgeHTTPHandler.server_instance = py_server
