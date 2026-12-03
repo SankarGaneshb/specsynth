@@ -38,11 +38,15 @@ jobs:
       run: |
         python scripts/test_end_to_end_validation.py
 
-    - name: Verify Zero-Core Modifications Against Frozen P0 Baseline
+    - name: Verify Forward-Development Baseline (Strict)
       run: |
-        python scripts/verify_frozen_baseline.py --output baseline_verification_report.json
+        if [ "${{ github.event_name }}" = "pull_request" ] && [ -n "${{ github.event.pull_request.base.sha }}" ]; then
+          python scripts/verify_frozen_baseline.py --mode forward --base "${{ github.event.pull_request.base.sha }}" --target HEAD --strict --output baseline_verification_report.json
+        else
+          python scripts/verify_frozen_baseline.py --mode forward --target HEAD --strict --output baseline_verification_report.json
+        fi
 
-    - name: Archive Frozen Baseline Verification Evidence
+    - name: Archive Forward Baseline Verification Evidence
       uses: actions/upload-artifact@v6
       if: matrix.python-version == '3.12'
       with:

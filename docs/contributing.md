@@ -10,6 +10,7 @@ Contributions from the astrophysics, cosmology, and scientific computing communi
    - Fork the repository and create a feature branch from `main`.
    - Install development dependencies: `pip install -e ".[test,astro,docs]"`.
    - Add unit tests under `tests/` and verify the full test suite passes (`pytest -v`).
+   - Run the forward-development baseline check (`python scripts/verify_frozen_baseline.py --mode forward --strict`); see [Forward-Development Baseline & Historical Audit Model](governance/forward_development_baseline.md).
    - Verify documentation builds cleanly (`mkdocs build --strict`).
    - Open a Pull Request describing the scientific or engineering rationale.
 

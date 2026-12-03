@@ -17,11 +17,16 @@ from pathlib import Path
 import pytest
 
 from specsynth.governance import (
+    FORWARD_BASELINE_SHA,
+    HISTORICAL_ACCEPTED_IMPLEMENTATION_SHA,
+    HISTORICAL_EVIDENCE_CHECKPOINT_SHA,
     P0_BASELINE_SHA,
     P0_BASELINE_TAG,
     ROADMAP_CORE_ALLOWLIST,
     BaselineVerificationResult,
+    ForwardVerificationResult,
     ShallowHistoryError,
+    verify_forward_baseline,
     verify_frozen_baseline,
 )
 from specsynth.governance.baseline_verifier import resolve_commit_sha
@@ -154,3 +159,129 @@ def test_working_tree_uncommitted_core_change_detected(monkeypatch):
     assert res.passed is False
     unauthorized_paths = [f["file_path"] for f in res.unauthorized_core_files]
     assert "specsynth/unapproved_dirty_module.py" in unauthorized_paths
+
+
+def test_forward_baseline_constants_and_historical_separation():
+    """Issue #42: Historical, evidence, and forward-development baseline SHAs are distinct and resolvable."""
+    assert HISTORICAL_ACCEPTED_IMPLEMENTATION_SHA == "eee0f15e88ecc0f2842c8852878a27504535bb24"
+    assert HISTORICAL_EVIDENCE_CHECKPOINT_SHA == "0e78bee74ca53bc08311577a30325baba2d88b35"
+    assert FORWARD_BASELINE_SHA == "b329a274492ae32daa7d4a2d57daffc438d80631"
+    assert len({P0_BASELINE_SHA, HISTORICAL_ACCEPTED_IMPLEMENTATION_SHA, HISTORICAL_EVIDENCE_CHECKPOINT_SHA, FORWARD_BASELINE_SHA}) == 4
+
+    repo_root = Path(__file__).resolve().parents[1]
+    for sha in (
+        P0_BASELINE_SHA,
+        HISTORICAL_ACCEPTED_IMPLEMENTATION_SHA,
+        HISTORICAL_EVIDENCE_CHECKPOINT_SHA,
+        FORWARD_BASELINE_SHA,
+    ):
+        assert resolve_commit_sha(repo_root, sha) == sha
+
+
+def test_forward_mode_allows_legitimate_core_changes_while_historical_detects_drift(tmp_path):
+    """Issue #42: Forward mode scopes to merge-base and accepts new core work; historical mode still audits vs frozen baseline."""
+    import subprocess
+
+    def git(*args: str) -> str:
+        proc = subprocess.run(
+            ["git", *args],
+            cwd=str(tmp_path),
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        return proc.stdout.strip()
+
+    git("init")
+    git("config", "user.email", "ci@specsynth.org")
+    git("config", "user.name", "Specsynth CI")
+
+    (tmp_path / "specsynth").mkdir()
+    (tmp_path / "specsynth" / "core.py").write_text("x = 1\n", encoding="utf-8")
+    git("add", ".")
+    git("commit", "-m", "historical p0")
+    historical_sha = git("rev-parse", "HEAD")
+
+    (tmp_path / "specsynth" / "accepted_forward.py").write_text("y = 2\n", encoding="utf-8")
+    git("add", ".")
+    git("commit", "-m", "accepted forward baseline")
+    forward_sha = git("rev-parse", "HEAD")
+
+    # New feature branch adds a new core module after forward_sha
+    (tmp_path / "specsynth" / "new_feature.py").write_text("z = 3\n", encoding="utf-8")
+    git("add", ".")
+    git("commit", "-m", "feat: new core module")
+    head_sha = git("rev-parse", "HEAD")
+
+    fwd: ForwardVerificationResult = verify_forward_baseline(
+        repo_path=tmp_path,
+        base_ref=forward_sha,
+        target_ref="HEAD",
+        strict=True,
+    )
+    assert fwd.status == "FORWARD_VERIFIED"
+    assert fwd.passed is True
+    assert fwd.comparison_base_sha == forward_sha
+    assert fwd.target_commit_sha == head_sha
+    assert [f["file_path"] for f in fwd.changed_core_files] == ["specsynth/new_feature.py"]
+
+    # Historical audit against historical_sha with strict=True still detects new_feature.py as unauthorized drift
+    hist = verify_frozen_baseline(
+        repo_path=tmp_path,
+        baseline_sha=historical_sha,
+        strict=True,
+        allowlist={"specsynth/core.py": {"milestone": "P1", "issue": "#15", "feature": "Core"}},
+    )
+    assert hist.status == "DRIFT_DETECTED"
+    assert hist.passed is False
+    assert "specsynth/new_feature.py" in [f["file_path"] for f in hist.unauthorized_core_files]
+
+
+def test_forward_mode_unresolvable_base_fails_closed():
+    """Issue #42: Unresolvable forward base ref fails closed under strict and non-strict modes."""
+    repo_root = Path(__file__).resolve().parents[1]
+    fake_sha = "0" * 40
+
+    res = verify_forward_baseline(repo_path=repo_root, base_ref=fake_sha, strict=False)
+    assert res.status == "SHALLOW_HISTORY_ERROR"
+    assert res.passed is False
+
+    with pytest.raises(ShallowHistoryError, match="could not be resolved"):
+        verify_forward_baseline(repo_path=repo_root, base_ref=fake_sha, strict=True)
+
+
+def test_cli_forward_and_historical_modes(tmp_path):
+    """Issue #42: CLI runner supports both --mode forward and --mode historical with strict JSON output."""
+    import subprocess
+    import sys
+
+    repo_root = Path(__file__).resolve().parents[1]
+    cli_path = repo_root / "scripts" / "verify_frozen_baseline.py"
+    fwd_out = tmp_path / "forward_report.json"
+    hist_out = tmp_path / "historical_report.json"
+
+    subprocess.run(
+        [sys.executable, str(cli_path), "--mode", "forward", "--strict", "--output", str(fwd_out)],
+        cwd=str(repo_root),
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    fwd_data = json.loads(fwd_out.read_text(encoding="utf-8"))
+    assert fwd_data["mode"] == "forward"
+    assert fwd_data["status"] == "FORWARD_VERIFIED"
+    assert fwd_data["passed"] is True
+    assert fwd_data["configured_forward_baseline_sha"] == FORWARD_BASELINE_SHA
+    assert fwd_data["historical_reference"]["p0_baseline_sha"] == P0_BASELINE_SHA
+
+    subprocess.run(
+        [sys.executable, str(cli_path), "--mode", "historical", "--strict", "--output", str(hist_out)],
+        cwd=str(repo_root),
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    hist_data = json.loads(hist_out.read_text(encoding="utf-8"))
+    assert hist_data["mode"] == "historical"
+    assert hist_data["status"] == "CONFORMANT"
+    assert hist_data["baseline_sha"] == P0_BASELINE_SHA

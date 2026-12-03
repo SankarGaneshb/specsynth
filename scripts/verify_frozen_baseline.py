@@ -19,37 +19,18 @@ if str(repo_root) not in sys.path:
     sys.path.insert(0, str(repo_root))
 
 from specsynth.governance import (
+    FORWARD_BASELINE_SHA,
     P0_BASELINE_SHA,
     BaselineVerificationResult,
+    ForwardVerificationResult,
+    verify_forward_baseline,
     verify_frozen_baseline,
 )
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser(
-        description="Verify codebase against the frozen P0 architecture baseline (Issue #29 / P6)"
-    )
-    parser.add_argument(
-        "--baseline",
-        type=str,
-        default=P0_BASELINE_SHA,
-        help=f"Immutable baseline commit SHA (default: {P0_BASELINE_SHA[:7]})",
-    )
-    parser.add_argument(
-        "--output",
-        type=Path,
-        default=Path("baseline_verification_report.json"),
-        help="Path to export machine-readable JSON report",
-    )
-    parser.add_argument(
-        "--strict",
-        action="store_true",
-        help="Fail with non-zero exit code if unauthorized core changes are detected",
-    )
-    args = parser.parse_args()
-
+def _run_historical_mode(args: argparse.Namespace) -> int:
     print("=" * 80)
-    print("  SPECSYNTH ARCHITECTURE FREEZE VERIFIER")
+    print("  SPECSYNTH ARCHITECTURE FREEZE VERIFIER (HISTORICAL AUDIT MODE)")
     print(f"  Auditing Against Immutable P0 Baseline: {args.baseline[:12]}")
     print("  Pillar 1: Zero-Core-Modification Pluggability (Issue #29 / P6)")
     print("=" * 80)
@@ -87,8 +68,8 @@ def main() -> int:
     print(f"Overall Compliance Status     : {res.status}")
     print("=" * 80)
 
-    # Save machine-readable report with explicit implementation vs. evidence-commit lineage
     report_payload = res.to_dict()
+    report_payload["mode"] = "historical"
     report_payload["evidence_lineage"] = {
         "tested_implementation_commit": res.tested_commit_sha,
         "baseline_commit": res.baseline_sha,
@@ -108,6 +89,97 @@ def main() -> int:
         return 1
 
     return 0
+
+
+def _run_forward_mode(args: argparse.Namespace) -> int:
+    base_ref = args.base or FORWARD_BASELINE_SHA
+    print("=" * 80)
+    print("  SPECSYNTH FORWARD-DEVELOPMENT BASELINE VERIFIER (Issue #42)")
+    print(f"  Configured Forward Baseline : {FORWARD_BASELINE_SHA[:12]}")
+    print(f"  Requested Base / Target     : {base_ref[:12] if len(base_ref) == 40 else base_ref} -> {args.target}")
+    print("=" * 80)
+
+    res: ForwardVerificationResult = verify_forward_baseline(
+        repo_path=repo_root,
+        base_ref=base_ref,
+        target_ref=args.target,
+        use_merge_base=not args.no_merge_base,
+        strict=args.strict,
+    )
+
+    print(f"Target Commit   : {res.target_commit_sha[:12]} ({res.tested_branch})")
+    print(f"Comparison Base : {res.comparison_base_sha[:12]} (merge-base={'ON' if res.used_merge_base else 'OFF'})")
+    print(f"Shallow Clone   : {'YES (Fail-closed history check)' if res.is_shallow_clone else 'NO (Full history available)'}")
+    print("-" * 80)
+    print(f"Core Files Changed     : {len(res.changed_core_files)}")
+    for f in res.changed_core_files:
+        print(f"  [{f['change_type']}] {f['file_path']} (+{f['lines_added']}/-{f['lines_deleted']})")
+    print(f"External Plugin Files  : {len(res.external_plugin_files)}")
+    print(f"Other Files Changed    : {len(res.other_changed_files)}")
+    print(f"Overall Status         : {res.status}")
+    print("=" * 80)
+
+    output_path = args.output.resolve()
+    with open(output_path, "w", encoding="utf-8") as f:
+        json.dump(res.to_dict(), f, indent=2)
+    print(f"Machine-readable forward verification report written to: {output_path}")
+
+    if not res.passed:
+        print(f"\n[FAIL] {res.diagnostic_summary}")
+        return 1
+
+    return 0
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description="Verify codebase against historical P0 baseline (Issue #29) or forward baseline (Issue #42)"
+    )
+    parser.add_argument(
+        "--mode",
+        choices=("historical", "forward"),
+        default="historical",
+        help="Verification mode: 'historical' (audit against 8e36648) or 'forward' (PR/branch review against forward baseline)",
+    )
+    parser.add_argument(
+        "--baseline",
+        type=str,
+        default=P0_BASELINE_SHA,
+        help=f"Immutable historical baseline commit SHA for --mode historical (default: {P0_BASELINE_SHA[:7]})",
+    )
+    parser.add_argument(
+        "--base",
+        type=str,
+        default=None,
+        help=f"Base commit/branch for --mode forward (default: {FORWARD_BASELINE_SHA[:7]})",
+    )
+    parser.add_argument(
+        "--target",
+        type=str,
+        default="HEAD",
+        help="Target commit/ref for --mode forward (default: HEAD)",
+    )
+    parser.add_argument(
+        "--no-merge-base",
+        action="store_true",
+        help="Compare directly against --base instead of git merge-base in --mode forward",
+    )
+    parser.add_argument(
+        "--output",
+        type=Path,
+        default=Path("baseline_verification_report.json"),
+        help="Path to export machine-readable JSON report",
+    )
+    parser.add_argument(
+        "--strict",
+        action="store_true",
+        help="Fail with non-zero exit code if unauthorized core changes or unresolvable refs are detected",
+    )
+    args = parser.parse_args()
+
+    if args.mode == "forward":
+        return _run_forward_mode(args)
+    return _run_historical_mode(args)
 
 
 if __name__ == "__main__":

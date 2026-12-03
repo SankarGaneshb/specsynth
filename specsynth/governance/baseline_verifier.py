@@ -22,9 +22,16 @@ import sys
 import time
 from typing import Any
 
-# Canonical P0 Architecture Freeze Baseline Commit
+# Canonical P0 Architecture Freeze Baseline Commit (immutable historical audit reference)
 P0_BASELINE_SHA: str = "8e36648d7bad3959cdd8ed32c0232f0370fec461"
 P0_BASELINE_TAG: str = "p0-architecture-freeze"
+
+# Historical Review Checkpoints (immutable records; never conflated with active forward baseline)
+HISTORICAL_ACCEPTED_IMPLEMENTATION_SHA: str = "eee0f15e88ecc0f2842c8852878a27504535bb24"
+HISTORICAL_EVIDENCE_CHECKPOINT_SHA: str = "0e78bee74ca53bc08311577a30325baba2d88b35"
+
+# Active Forward-Development Baseline (intentionally advanced only via accepted change; Issue #42)
+FORWARD_BASELINE_SHA: str = "b329a274492ae32daa7d4a2d57daffc438d80631"
 
 # Explicit Reviewed Allowlist of Core Paths with Roadmap Milestone Attribution
 ROADMAP_CORE_ALLOWLIST: dict[str, dict[str, Any]] = {
@@ -243,6 +250,230 @@ def get_current_branch(repo_path: Path) -> str:
     """Get the current branch name or 'DETACHED_HEAD'."""
     code, out, _ = _run_git_cmd(["rev-parse", "--abbrev-ref", "HEAD"], repo_path)
     return out if code == 0 else "UNKNOWN"
+
+
+@dataclass
+class ForwardVerificationResult:
+    """Structured report payload for forward-development baseline verification (Issue #42)."""
+    mode: str
+    configured_forward_baseline_sha: str
+    requested_base_ref: str
+    comparison_base_sha: str
+    target_commit_sha: str
+    tested_branch: str
+    is_shallow_clone: bool
+    used_merge_base: bool
+    status: str  # "FORWARD_VERIFIED" | "SHALLOW_HISTORY_ERROR" | "NON_GIT_WORKSPACE"
+    passed: bool
+    changed_core_files: list[dict[str, Any]]
+    external_plugin_files: list[str]
+    other_changed_files: list[dict[str, Any]]
+    historical_reference: dict[str, str]
+    diagnostic_summary: str
+    environment: dict[str, Any]
+    timestamp_utc: str = field(default_factory=lambda: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+def _collect_git_diff_and_wt(
+    repo_path: Path,
+    base_sha: str,
+    target_sha: str,
+    include_working_tree: bool,
+) -> list[tuple[str, str]]:
+    """Collect (status_code, posix_path) between base_sha and target_sha (plus optional working tree)."""
+    code, diff_out, err = _run_git_cmd(
+        ["diff", "--name-status", base_sha, target_sha],
+        repo_path,
+    )
+    if code != 0:
+        raise BaselineVerificationError(f"git diff failed between {base_sha} and {target_sha}: {err}")
+
+    changed_map: dict[str, str] = {}
+    for line in diff_out.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        parts = line.split(maxsplit=1)
+        if len(parts) == 2:
+            changed_map[parts[1].replace("\\", "/")] = parts[0]
+
+    if include_working_tree:
+        code_wt, wt_out, wt_err = _run_git_cmd(["status", "--porcelain"], repo_path)
+        if code_wt != 0:
+            raise BaselineVerificationError(f"git status --porcelain failed: {wt_err}")
+        for raw_line in wt_out.splitlines():
+            raw_line = raw_line.rstrip("\r\n")
+            if len(raw_line) < 4:
+                continue
+            wt_status = raw_line[:2].strip() or "M"
+            wt_path = raw_line[3:].strip()
+            if " -> " in wt_path:
+                wt_path = wt_path.split(" -> ", 1)[1].strip()
+            wt_path = wt_path.strip('"').replace("\\", "/")
+            if wt_path and wt_path not in changed_map:
+                changed_map[wt_path] = wt_status
+
+    return [(st, p) for p, st in sorted(changed_map.items())]
+
+
+def _get_numstat(repo_path: Path, base_sha: str, target_sha: str, file_path: str) -> tuple[int, int]:
+    """Return (lines_added, lines_deleted) for a file between base_sha and target_sha."""
+    _, numstat_out, _ = _run_git_cmd(
+        ["diff", "--numstat", base_sha, target_sha, "--", file_path],
+        repo_path,
+    )
+    if numstat_out:
+        ns_parts = numstat_out.split()
+        if len(ns_parts) >= 2 and ns_parts[0].isdigit() and ns_parts[1].isdigit():
+            return int(ns_parts[0]), int(ns_parts[1])
+    return 0, 0
+
+
+def verify_forward_baseline(
+    repo_path: Path | None = None,
+    base_ref: str = FORWARD_BASELINE_SHA,
+    target_ref: str = "HEAD",
+    use_merge_base: bool = True,
+    strict: bool = True,
+    include_working_tree: bool = True,
+) -> ForwardVerificationResult:
+    """
+    Verify forward-development changes against an explicit forward baseline or PR base.
+
+    Unlike verify_frozen_baseline(), legitimate changes to specsynth/ after the
+    forward baseline are not rejected merely because they differ from 8e36648.
+    """
+    if repo_path is None:
+        repo_path = Path(__file__).resolve().parents[2]
+    repo_path = repo_path.resolve()
+
+    env_info = {
+        "os_platform": platform.platform(),
+        "python_version": sys.version.split()[0],
+        "git_available": is_git_repository(repo_path),
+    }
+    historical_ref = {
+        "p0_baseline_sha": P0_BASELINE_SHA,
+        "p0_baseline_tag": P0_BASELINE_TAG,
+        "accepted_implementation_sha": HISTORICAL_ACCEPTED_IMPLEMENTATION_SHA,
+        "evidence_checkpoint_sha": HISTORICAL_EVIDENCE_CHECKPOINT_SHA,
+    }
+
+    if not is_git_repository(repo_path):
+        return ForwardVerificationResult(
+            mode="forward",
+            configured_forward_baseline_sha=FORWARD_BASELINE_SHA,
+            requested_base_ref=base_ref,
+            comparison_base_sha="UNRESOLVED",
+            target_commit_sha="NON_GIT_WORKSPACE",
+            tested_branch="NONE",
+            is_shallow_clone=False,
+            used_merge_base=use_merge_base,
+            status="NON_GIT_WORKSPACE",
+            passed=False,
+            changed_core_files=[],
+            external_plugin_files=[],
+            other_changed_files=[],
+            historical_reference=historical_ref,
+            diagnostic_summary="Target directory is not a Git repository. Cannot perform forward verification.",
+            environment=env_info,
+        )
+
+    shallow = is_shallow_clone(repo_path)
+    resolved_base = resolve_commit_sha(repo_path, base_ref)
+    resolved_target = resolve_commit_sha(repo_path, target_ref)
+    branch = get_current_branch(repo_path)
+
+    if resolved_base is None or resolved_target is None:
+        missing_ref = base_ref if resolved_base is None else target_ref
+        remediation_msg = (
+            f"ERROR: Forward-review git reference '{missing_ref}' could not be resolved in local git history. "
+            f"Shallow clone detected: {shallow}. Run 'git fetch --unshallow' or fetch the target base ref."
+        )
+        if strict:
+            raise ShallowHistoryError(remediation_msg)
+        return ForwardVerificationResult(
+            mode="forward",
+            configured_forward_baseline_sha=FORWARD_BASELINE_SHA,
+            requested_base_ref=base_ref,
+            comparison_base_sha=resolved_base or "UNRESOLVED",
+            target_commit_sha=resolved_target or "UNRESOLVED",
+            tested_branch=branch,
+            is_shallow_clone=shallow,
+            used_merge_base=use_merge_base,
+            status="SHALLOW_HISTORY_ERROR",
+            passed=False,
+            changed_core_files=[],
+            external_plugin_files=[],
+            other_changed_files=[],
+            historical_reference=historical_ref,
+            diagnostic_summary=remediation_msg,
+            environment=env_info,
+        )
+
+    comparison_base = resolved_base
+    if use_merge_base:
+        mb_code, mb_out, mb_err = _run_git_cmd(["merge-base", resolved_base, resolved_target], repo_path)
+        if mb_code != 0 or len(mb_out) != 40:
+            raise BaselineVerificationError(
+                f"git merge-base failed between {resolved_base} and {resolved_target}: {mb_err}"
+            )
+        comparison_base = mb_out
+
+    wt_enabled = include_working_tree and target_ref == "HEAD"
+    changed_items = _collect_git_diff_and_wt(repo_path, comparison_base, resolved_target, wt_enabled)
+
+    changed_core: list[dict[str, Any]] = []
+    external_plugin_files: list[str] = []
+    other_changed: list[dict[str, Any]] = []
+
+    for status_code, file_path in changed_items:
+        if file_path.startswith("examples/external_engine_plugin/"):
+            external_plugin_files.append(file_path)
+            continue
+
+        additions, deletions = _get_numstat(repo_path, comparison_base, resolved_target, file_path)
+        item_info = {
+            "file_path": file_path,
+            "change_type": status_code,
+            "lines_added": additions,
+            "lines_deleted": deletions,
+        }
+        if file_path.startswith("specsynth/"):
+            changed_core.append(item_info)
+        else:
+            other_changed.append(item_info)
+
+    summary = (
+        f"Forward Baseline Verification: FORWARD_VERIFIED. "
+        f"Compared {comparison_base[:12]}..{resolved_target[:12]} "
+        f"(base_ref={base_ref[:12] if len(base_ref) == 40 else base_ref}). "
+        f"Core files changed: {len(changed_core)}, "
+        f"External plugin files: {len(external_plugin_files)}, "
+        f"Other files changed: {len(other_changed)}."
+    )
+
+    return ForwardVerificationResult(
+        mode="forward",
+        configured_forward_baseline_sha=FORWARD_BASELINE_SHA,
+        requested_base_ref=base_ref,
+        comparison_base_sha=comparison_base,
+        target_commit_sha=resolved_target,
+        tested_branch=branch,
+        is_shallow_clone=shallow,
+        used_merge_base=use_merge_base,
+        status="FORWARD_VERIFIED",
+        passed=True,
+        changed_core_files=changed_core,
+        external_plugin_files=external_plugin_files,
+        other_changed_files=other_changed,
+        historical_reference=historical_ref,
+        diagnostic_summary=summary,
+        environment=env_info,
+    )
 
 
 def verify_frozen_baseline(
