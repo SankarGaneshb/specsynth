@@ -274,7 +274,7 @@ export interface ForwardModelResult {
   mags: Record<string, number>;
   magErrs: Record<string, number>;
   snr: Record<string, number>;
-  apparentMag: number;
+  apparentMag: number | null;
 }
 
 /**
@@ -346,7 +346,8 @@ export function forwardModelGalaxy(
     snr[flt.name] = noise.snr;
   }
 
-  const apparentMag = mags['jwst_f200w'] || 24.5;
+  const f200wMag = mags['jwst_f200w'];
+  const apparentMag = typeof f200wMag === 'number' && Number.isFinite(f200wMag) ? f200wMag : null;
 
   return {
     sedObs,

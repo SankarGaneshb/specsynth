@@ -100,7 +100,7 @@ def normalize_mcp_dict(d: dict) -> dict:
 
 
 def test_evolution_track_cross_language_parity():
-    """Verify progenitor evolutionary track parity across Python and Node.js MCP servers."""
+    """Verify progenitor evolutionary track contract & SHA-256 parity across Python and Node.js MCP servers."""
     py_server = SpecsynthMCPServer()
 
     # 1. Bundled procedural track fails closed to analytical_mock on both runtimes
@@ -114,10 +114,12 @@ def test_evolution_track_cross_language_parity():
     py_data = json.loads(py_resp["result"]["content"][0]["text"])
     node_data = run_node_mcp_call("specsynth_get_evolution_track", {"galaxy_id": galaxy_id})
 
-    assert "main_branch" in py_data and "main_branch" in node_data
-    assert len(py_data["main_branch"]) == len(node_data["main_branch"])
-    assert py_data.get("data_mode") == node_data.get("data_mode") == "analytical_mock"
-    assert py_data["source_provenance"]["verification_status"] == node_data["source_provenance"]["verification_status"] == "declared"
+    assert "main_branch" in py_data["payload"] and "main_branch" in node_data["payload"]
+    assert len(py_data["payload"]["main_branch"]) == len(node_data["payload"]["main_branch"])
+    assert py_data["dimensions"]["3_data_classification"] == node_data["dimensions"]["3_data_classification"] == "analytical_mock"
+    assert py_data["dimensions"]["2_source_verification"] == node_data["dimensions"]["2_source_verification"] == "declared"
+    assert py_data["payload_sha256"] == node_data["payload_sha256"], "Canonical payload_sha256 must match across Python and Node"
+    assert len(py_data["result_contract_sha256"]) == 64 and len(node_data["result_contract_sha256"]) == 64
 
     # 2. Authentic SubLink merger tree is verified simulation_derived on both runtimes
     py_sub_resp = py_server.handle_request({
@@ -129,17 +131,28 @@ def test_evolution_track_cross_language_parity():
     py_sub = json.loads(py_sub_resp["result"]["content"][0]["text"])
     node_sub = run_node_mcp_call("specsynth_get_evolution_track", {"galaxy_id": "424601"})
 
-    assert py_sub.get("data_mode") == node_sub.get("data_mode") == "simulation_derived"
-    assert py_sub["source_provenance"]["verification_status"] == node_sub["source_provenance"]["verification_status"] == "verified"
-    assert py_sub["source_provenance"]["subhalo_id"] == node_sub["source_provenance"]["subhalo_id"] == 424601
-    assert py_sub["source_provenance"]["simulation"] == node_sub["source_provenance"]["simulation"] == "IllustrisTNG-100-1"
+    assert py_sub["dimensions"]["3_data_classification"] == node_sub["dimensions"]["3_data_classification"] == "simulation_derived"
+    assert py_sub["dimensions"]["2_source_verification"] == node_sub["dimensions"]["2_source_verification"] == "verified"
+    assert py_sub["source_provenance"]["source_id"] == node_sub["source_provenance"]["source_id"] == 424601
+    assert py_sub["source_provenance"]["source_name"] == node_sub["source_provenance"]["source_name"] == "IllustrisTNG-100-1"
+    assert py_sub["dimensions"]["1_source_identity"]["canonical_family"] == node_sub["dimensions"]["1_source_identity"]["canonical_family"] == "IllustrisTNG"
+
+    # 3. Unknown track fails closed identically on both runtimes
+    py_missing = json.loads(py_server.handle_request({
+        "jsonrpc": "2.0",
+        "id": 301,
+        "method": "tools/call",
+        "params": {"name": "specsynth_get_evolution_track", "arguments": {"galaxy_id": "nonexistent_track_xyz"}},
+    })["result"]["content"][0]["text"])
+    node_missing = run_node_mcp_call("specsynth_get_evolution_track", {"galaxy_id": "nonexistent_track_xyz"})
+    assert "error" in py_missing and "error" in node_missing
 
 
 def test_data_mode_and_provenance_cross_language_parity():
-    """Verify data_mode and structured provenance parity for inspect and 3D galaxy tools across 4 regimes."""
+    """Verify ScientificResultContract provenance & fail-closed parity across Python and Node MCP."""
     py_server = SpecsynthMCPServer()
 
-    # Regime 1: Calibrated reference mock catalog galaxy
+    # Regime 1: Calibrated reference catalog galaxy (explicit index 0)
     py_resp = py_server.handle_request({
         "jsonrpc": "2.0",
         "id": 4,
@@ -149,11 +162,12 @@ def test_data_mode_and_provenance_cross_language_parity():
     py_inspect = json.loads(py_resp["result"]["content"][0]["text"])
     node_inspect = run_node_mcp_call("specsynth_inspect_galaxy", {"galaxy_id": "0"})
 
-    assert py_inspect["data_mode"] == node_inspect["data_mode"] == "cached_reference"
-    assert py_inspect["source_provenance"]["verification_status"] == node_inspect["source_provenance"]["verification_status"] == "declared"
-    assert py_inspect["source_provenance"]["verified_authentic"] == node_inspect["source_provenance"]["verified_authentic"] is False
+    assert py_inspect["dimensions"]["3_data_classification"] == node_inspect["dimensions"]["3_data_classification"] == "cached_reference"
+    assert py_inspect["dimensions"]["2_source_verification"] == node_inspect["dimensions"]["2_source_verification"] == "declared"
+    assert py_inspect["source_provenance"]["is_verified"] == node_inspect["source_provenance"]["is_verified"] is False
+    assert py_inspect["payload_sha256"] == node_inspect["payload_sha256"]
 
-    # Regime 2: Authentic simulation cutout inspection (tng_424601)
+    # Regime 2: Authentic simulation cutout inspection (tng_424601) — zero fabricated photometry/sfr
     py_tng_resp = py_server.handle_request({
         "jsonrpc": "2.0",
         "id": 5,
@@ -163,10 +177,25 @@ def test_data_mode_and_provenance_cross_language_parity():
     py_tng = json.loads(py_tng_resp["result"]["content"][0]["text"])
     node_tng = run_node_mcp_call("specsynth_inspect_galaxy", {"galaxy_id": "tng_424601"})
 
-    assert py_tng["data_mode"] == node_tng["data_mode"] == "simulation_derived"
-    assert py_tng["source_provenance"]["verification_status"] == node_tng["source_provenance"]["verification_status"] == "verified"
-    assert py_tng["source_provenance"]["verified_authentic"] == node_tng["source_provenance"]["verified_authentic"] is True
-    assert py_tng["source_provenance"]["checksum_sha256"] == node_tng["source_provenance"]["checksum_sha256"] == "8f5853a5fb4b5af9eaf2e67e39e9ce8c7bb04018d61c37b58d609f4731860c31"
+    assert py_tng["dimensions"]["3_data_classification"] == node_tng["dimensions"]["3_data_classification"] == "simulation_derived"
+    assert py_tng["dimensions"]["2_source_verification"] == node_tng["dimensions"]["2_source_verification"] == "verified"
+    assert py_tng["source_provenance"]["is_verified"] == node_tng["source_provenance"]["is_verified"] is True
+    assert py_tng["source_provenance"]["content_sha256"] == node_tng["source_provenance"]["content_sha256"] == "8f5853a5fb4b5af9eaf2e67e39e9ce8c7bb04018d61c37b58d609f4731860c31"
+    assert py_tng["payload"]["sed_available"] == node_tng["payload"]["sed_available"] is False
+    assert py_tng["payload"]["photometry"] == node_tng["payload"]["photometry"] == {}
+    assert py_tng["payload"]["physical_properties"]["sfr"] is None
+    assert node_tng["payload"]["physical_properties"]["sfr"] is None
+    assert py_tng["payload_sha256"] == node_tng["payload_sha256"]
+
+    # Dynamic override on cutout lacking SED MUST fail closed on both runtimes
+    py_dyn_err = json.loads(py_server.handle_request({
+        "jsonrpc": "2.0",
+        "id": 501,
+        "method": "tools/call",
+        "params": {"name": "specsynth_inspect_galaxy", "arguments": {"galaxy_id": "tng_424601", "redshift": 2.5}},
+    })["result"]["content"][0]["text"])
+    node_dyn_err = run_node_mcp_call("specsynth_inspect_galaxy", {"galaxy_id": "tng_424601", "redshift": 2.5})
+    assert "error" in py_dyn_err and "error" in node_dyn_err
 
     # Regime 3: Authentic 3D galaxy cutout (tng100_subhalo_real)
     py_3d_resp = py_server.handle_request({
@@ -178,23 +207,35 @@ def test_data_mode_and_provenance_cross_language_parity():
     py_3d = json.loads(py_3d_resp["result"]["content"][0]["text"])
     node_3d = run_node_mcp_call("specsynth_get_3d_galaxy", {"galaxy_id": "tng100_subhalo_real"})
 
-    assert py_3d["data_mode"] == node_3d["data_mode"] == "simulation_derived"
-    assert py_3d["source_provenance"]["verification_status"] == node_3d["source_provenance"]["verification_status"] == "verified"
-    assert py_3d["source_provenance"]["verified_authentic"] == node_3d["source_provenance"]["verified_authentic"] is True
+    assert py_3d["dimensions"]["3_data_classification"] == node_3d["dimensions"]["3_data_classification"] == "simulation_derived"
+    assert py_3d["dimensions"]["2_source_verification"] == node_3d["dimensions"]["2_source_verification"] == "verified"
+    assert py_3d["source_provenance"]["is_verified"] == node_3d["source_provenance"]["is_verified"] is True
+    assert py_3d["payload_sha256"] == node_3d["payload_sha256"]
 
-    # Regime 4: Procedural 3D model (goods_s_508_0)
+    # Regime 4: Declared procedural 3D catalog model (TNG-0059)
     py_proc_resp = py_server.handle_request({
         "jsonrpc": "2.0",
         "id": 7,
         "method": "tools/call",
-        "params": {"name": "specsynth_get_3d_galaxy", "arguments": {"galaxy_id": "goods_s_508_0"}},
+        "params": {"name": "specsynth_get_3d_galaxy", "arguments": {"galaxy_id": "TNG-0059"}},
     })
     py_proc = json.loads(py_proc_resp["result"]["content"][0]["text"])
-    node_proc = run_node_mcp_call("specsynth_get_3d_galaxy", {"galaxy_id": "goods_s_508_0"})
+    node_proc = run_node_mcp_call("specsynth_get_3d_galaxy", {"galaxy_id": "TNG-0059"})
 
-    assert py_proc["data_mode"] == node_proc["data_mode"] == "analytical_mock"
-    assert py_proc["source_provenance"]["verification_status"] == node_proc["source_provenance"]["verification_status"] == "declared"
-    assert py_proc["source_provenance"]["verified_authentic"] == node_proc["source_provenance"]["verified_authentic"] is False
+    assert py_proc["dimensions"]["3_data_classification"] == node_proc["dimensions"]["3_data_classification"] == "analytical_mock"
+    assert py_proc["dimensions"]["2_source_verification"] == node_proc["dimensions"]["2_source_verification"] == "declared"
+    assert py_proc["source_provenance"]["is_verified"] == node_proc["source_provenance"]["is_verified"] is False
+    assert py_proc["payload_sha256"] == node_proc["payload_sha256"]
+
+    # Regime 5: Unknown 3D galaxy fails closed instead of PROCEDURAL_FALLBACK
+    py_unk_3d = json.loads(py_server.handle_request({
+        "jsonrpc": "2.0",
+        "id": 701,
+        "method": "tools/call",
+        "params": {"name": "specsynth_get_3d_galaxy", "arguments": {"galaxy_id": "nonexistent_3d_999"}},
+    })["result"]["content"][0]["text"])
+    node_unk_3d = run_node_mcp_call("specsynth_get_3d_galaxy", {"galaxy_id": "nonexistent_3d_999"})
+    assert "error" in py_unk_3d and "error" in node_unk_3d
 
 
 
@@ -279,12 +320,38 @@ def test_verification_rules_cross_language_parity(tmp_path):
     assert json.loads(ov_res.stdout.strip())["status"] == "invalid"
 
 
-def test_issue_40_end_to_end_api_mcp_parity():
-    """#40: Real HTTP Bridge (/api/inspect, /api/3d), Python MCP, and Node MCP return identical provenance semantics."""
+def test_issue_40_end_to_end_api_mcp_parity(tmp_path):
+    """#40: Real HTTP Bridge (/api/galaxy3d, /api/inspect, /api/evolution, /api/audit, POST /api/tools/call), Python MCP, Node MCP, and UI Export preserve ScientificResultContract parity."""
     import threading
+    import urllib.error
     import urllib.request
+    import zarr
+    import numpy as np
     from http.server import HTTPServer
     from specsynth.mcp.bridge import BridgeHTTPHandler
+
+    # Build a small real Zarr store in tmp_path to exercise /api/audit and /api/inspect?base=...
+    zbase = tmp_path / "zarr_smoke"
+    g_in = zarr.open_group(str(zbase / "galaxies.zarr"), mode="w")
+    sfh = np.ones((25, 10), dtype=np.float32) * 1e7
+    g_in.create_array("sfh", data=sfh)
+    g_in.create_array("tau_diffuse", data=np.full(25, 0.3, dtype=np.float32))
+    g_in.create_array("tau_birth", data=np.full(25, 0.6, dtype=np.float32))
+
+    g_ssp = zarr.open_group(str(zbase / "ssp.zarr"), mode="w")
+    g_ssp.attrs["model"] = "toy"
+    wave = np.linspace(1000.0, 50000.0, 50, dtype=np.float32)
+    g_ssp.create_array("wave", data=wave)
+    g_ssp.create_array("ages", data=np.linspace(1e6, 1e9, 10, dtype=np.float32))
+    g_ssp.create_array("mets", data=np.array([0.02], dtype=np.float32))
+    g_ssp.create_array("ssp", data=np.ones((10, 50), dtype=np.float32) * 1e-3)
+
+    g_out = zarr.open_group(str(zbase / "spectra.zarr"), mode="w")
+    g_out.attrs["redshift"] = 2.5
+    g_out.attrs["igm"] = True
+    g_out.attrs["filters"] = ["jwst_f090w", "jwst_f150w", "jwst_f200w", "jwst_f277w", "jwst_f356w", "jwst_f444w"]
+    phot_grid = np.random.default_rng(42).uniform(20.0, 26.0, (25, 6)).astype(np.float32)
+    g_out.create_array("photometry", data=phot_grid)
 
     py_server = SpecsynthMCPServer()
     BridgeHTTPHandler.server_instance = py_server
@@ -298,6 +365,28 @@ def test_issue_40_end_to_end_api_mcp_parity():
             http_3d = json.loads(resp.read().decode("utf-8"))
         with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/inspect?galaxy_id=tng_424601", timeout=5) as resp:
             http_inspect = json.loads(resp.read().decode("utf-8"))
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/evolution?galaxy_id=424601", timeout=5) as resp:
+            http_evo = json.loads(resp.read().decode("utf-8"))
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/audit?base={zbase}&sample_size=25", timeout=5) as resp:
+            http_audit = json.loads(resp.read().decode("utf-8"))
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/inspect?base={zbase}&galaxy_idx=0", timeout=5) as resp:
+            http_zarr_inspect = json.loads(resp.read().decode("utf-8"))
+
+        # POST /api/tools/call parity check
+        req = urllib.request.Request(
+            f"http://127.0.0.1:{port}/api/tools/call",
+            data=json.dumps({"name": "specsynth_inspect_galaxy", "arguments": {"galaxy_id": "tng_424601"}}).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            post_tool_raw = json.loads(resp.read().decode("utf-8"))
+        post_inspect = json.loads(post_tool_raw["result"]["content"][0]["text"])
+
+        # Missing Zarr store on /api/audit MUST fail closed with HTTP 503 (never fallback to mock JSON!)
+        with pytest.raises(urllib.error.HTTPError) as exc_info:
+            urllib.request.urlopen(f"http://127.0.0.1:{port}/api/audit?base={tmp_path / 'does_not_exist'}", timeout=5)
+        assert exc_info.value.code == 503
     finally:
         httpd.shutdown()
         httpd.server_close()
@@ -311,13 +400,74 @@ def test_issue_40_end_to_end_api_mcp_parity():
         })["result"]["content"][0]["text"]
     )
     node_3d = run_node_mcp_call("specsynth_get_3d_galaxy", {"galaxy_id": "tng100_subhalo_real"})
-    assert http_3d["data_mode"] == py_3d["data_mode"] == node_3d["data_mode"] == "simulation_derived"
-    assert http_3d["source_provenance"]["verification_status"] == py_3d["source_provenance"]["verification_status"] == node_3d["source_provenance"]["verification_status"] == "verified"
-    assert http_3d["execution_provenance"]["execution_mode"] == py_3d["execution_provenance"]["execution_mode"] == node_3d["execution_provenance"]["execution_mode"] == "precomputed_cached"
+
+    for envelope in (http_3d, py_3d, node_3d):
+        assert envelope["schema_version"] == "1.0.0"
+        assert envelope["dimensions"]["3_data_classification"] == "simulation_derived"
+        assert envelope["dimensions"]["2_source_verification"] == "verified"
+        assert envelope["dimensions"]["4_execution_provenance"]["execution_mode"] == "precomputed_cached"
+        assert envelope["dimensions"]["1_source_identity"]["canonical_family"] == "IllustrisTNG"
+        assert envelope["dimensions"]["5_scientific_validation"] == "not_assessed"
+        assert len(envelope["result_contract_sha256"]) == 64
+    assert http_3d["payload_sha256"] == py_3d["payload_sha256"] == node_3d["payload_sha256"]
 
     node_inspect = run_node_mcp_call("specsynth_inspect_galaxy", {"galaxy_id": "tng_424601"})
-    assert http_inspect["data_mode"] == node_inspect["data_mode"] == "simulation_derived"
-    assert http_inspect["source_provenance"]["verification_status"] == node_inspect["source_provenance"]["verification_status"] == "verified"
+    for envelope in (http_inspect, post_inspect, node_inspect):
+        assert envelope["dimensions"]["3_data_classification"] == "simulation_derived"
+        assert envelope["dimensions"]["2_source_verification"] == "verified"
+    assert http_inspect["payload_sha256"] == post_inspect["payload_sha256"] == node_inspect["payload_sha256"]
+
+    node_evo = run_node_mcp_call("specsynth_get_evolution_track", {"galaxy_id": "424601"})
+    assert http_evo["dimensions"]["3_data_classification"] == node_evo["dimensions"]["3_data_classification"] == "simulation_derived"
+    assert http_evo["dimensions"]["2_source_verification"] == node_evo["dimensions"]["2_source_verification"] == "verified"
+
+    assert http_audit["payload"]["total_galaxies_evaluated"] == 25
+    assert http_audit["payload"]["passed_count"] == 25
+    assert http_audit["dimensions"]["4_execution_provenance"]["execution_mode"] == "live_backend"
+    assert http_zarr_inspect["dimensions"]["3_data_classification"] == "analytical_mock"
+    assert http_zarr_inspect["payload"]["redshift"] == 2.5
+
+    # UI buildProvenanceExportManifest produces compatible canonical ScientificResultContract schema
+    export_script = """
+    import { buildProvenanceExportManifest } from './perandam-psi/src/utils/provenanceExport.ts';
+    const exp = buildProvenanceExportManifest({
+      id: 'tng_424601',
+      redshift: 0,
+      av: 0,
+      ra: 0,
+      dec: 0,
+      data_mode: 'simulation_derived',
+      source_provenance: {
+        data_mode: 'simulation_derived',
+        simulation: 'IllustrisTNG-100-1',
+        subhalo_id: 424601,
+        snapshot: 99,
+        checksum_sha256: '8f5853a5fb4b5af9eaf2e67e39e9ce8c7bb04018d61c37b58d609f4731860c31',
+        verification_status: 'verified',
+        verified_authentic: true,
+        scientific_validation: 'not_assessed',
+      },
+      execution_provenance: {
+        execution_mode: 'precomputed_cached',
+        executor: 'SpecSynth 3D Asset Store',
+        timestamp_utc: '2026-12-03T00:00:00Z',
+        parameters_applied: {},
+      },
+    });
+    console.log(JSON.stringify(exp));
+    """
+    exp_proc = subprocess.run(
+        ["node", "--experimental-strip-types", "--input-type=module", "-e", export_script],
+        cwd=str(REPO_ROOT),
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    ui_export = json.loads(exp_proc.stdout.strip())
+    assert ui_export["schema_version"] == "1.0.0"
+    assert set(ui_export["dimensions"].keys()) == set(http_3d["dimensions"].keys())
+    assert ui_export["dimensions"]["3_data_classification"] == "simulation_derived"
+    assert len(ui_export["result_contract_sha256"]) == 64
 
 
 def test_f05_linked_asset_parity_missing_checksum_and_missing_file(tmp_path, monkeypatch):
@@ -343,6 +493,21 @@ def test_f05_linked_asset_parity_missing_checksum_and_missing_file(tmp_path, mon
     st_py, msg_py, _ = dm.verify_simulation_asset(str(asset), str(bad_manifest))
     assert st_py == dm.VerificationStatus.INVALID
     assert "webgl_json_sha256" in msg_py
+
+    # Missing linked webgl_json also rejected by Node when verified against real manifest
+    real_manifest = REPO_ROOT / "sample_models" / "3d" / "tng100_subhalo_real_manifest.json"
+    node_script = (
+        "import { verifySimulationAsset } from './perandam-psi/mcp_server.mjs'; "
+        f"console.log(JSON.stringify(verifySimulationAsset({json.dumps(str(tmp_path / 'missing.hdf5'))}, {json.dumps(str(real_manifest))})));"
+    )
+    nd_proc = subprocess.run(
+        ["node", "--input-type=module", "-e", node_script],
+        cwd=str(REPO_ROOT),
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert json.loads(nd_proc.stdout.strip())["status"] == "invalid"
 
 
 def test_f06_external_trust_anchor_cross_language_parity(monkeypatch):
@@ -426,3 +591,36 @@ def test_f04_live_computation_rejected_cross_language_parity():
     )
     assert "F-04 Error" in py_payload.get("error", "")
     assert "F-04 Error" in nd_payload.get("error", "")
+
+
+def test_jcs_float_and_numeric_key_canonical_sha256_parity():
+    """Python and Node/UI JCS serializers must produce byte-identical hashes for tricky floats and numeric keys."""
+    from specsynth.contracts.result import _canonical_json, compute_canonical_payload_sha256
+
+    tricky = {
+        "10": 1e-5,
+        "2": 1e-7,
+        "0": -0.0,
+        "a": 1.0,
+        "large": 1e21,
+        "nested": [0.00001234, 1e-6, 1e-8],
+    }
+    py_json = _canonical_json(tricky)
+    py_sha = compute_canonical_payload_sha256(tricky)
+
+    script = f"""
+import {{ canonicalJsonStringify, computeCanonicalPayloadSha256 }} from './perandam-psi/src/utils/resultContract.mjs';
+const payload = {json.dumps(tricky)};
+console.log(JSON.stringify({{ json: canonicalJsonStringify(payload), sha: computeCanonicalPayloadSha256(payload) }}));
+"""
+    res = subprocess.run(
+        ["node", "--input-type=module", "-e", script],
+        cwd=str(REPO_ROOT),
+        capture_output=True,
+        text=True,
+        timeout=15,
+    )
+    assert res.returncode == 0, res.stderr
+    nd = json.loads(res.stdout.strip())
+    assert py_json == nd["json"]
+    assert py_sha == nd["sha"]

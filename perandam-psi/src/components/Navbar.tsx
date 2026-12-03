@@ -70,8 +70,10 @@ export const Navbar: React.FC<NavbarProps> = ({
           </span>
         </div>
         <div className="hidden lg:flex items-center text-xs text-slate-400 pl-3 border-l border-cosmos-700">
-          <span title="Data Provenance: IllustrisTNG-100 Hydrodynamic Snapshots forward-modeled with FSPS and JWST NIRCam filter bandpasses">
-            IllustrisTNG-100 Mock · FSPS + NIRCam Synthesis
+          <span title="Active survey/calibration dataset view with FSPS + JWST NIRCam forward-modeling">
+            {datasetId === 'tng_100'
+              ? 'TNG-100 Calibration · FSPS + NIRCam'
+              : 'GOODS-S Deep Mock · FSPS + NIRCam'}
           </span>
         </div>
       </div>

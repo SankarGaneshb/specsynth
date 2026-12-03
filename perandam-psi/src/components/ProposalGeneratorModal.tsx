@@ -85,9 +85,9 @@ Candidate Int. B:      ${profile.hypotheses.alternative}
 Required Observation:  ${profile.hypotheses.required_observations || 'High-resolution rest-frame optical spectroscopy.'}
 `;
 
-  const tOnset = galaxy.t_onset !== undefined ? galaxy.t_onset : 3.0;
-  const tau = galaxy.tau !== undefined ? galaxy.tau : 1.5;
-  const met = galaxy.metallicity !== undefined ? galaxy.metallicity : 0.0;
+  const tOnset = galaxy.t_onset;
+  const tau = galaxy.tau;
+  const met = galaxy.metallicity;
 
   const pythonScript = `"""
 SpecSynth & FSPS Verification Script for ${galaxy.id}
@@ -104,7 +104,7 @@ import numpy as np
 # Physical coordinates & parameters
 ra, dec, z = ${galaxy.ra.toFixed(6)}, ${galaxy.dec.toFixed(6)}, ${galaxy.redshift.toFixed(3)}
 log_mstar, av = ${galaxy.log_mstar.toFixed(2)}, ${galaxy.av.toFixed(3)}
-t_onset, tau, met = ${tOnset.toFixed(3)}, ${tau.toFixed(3)}, ${met.toFixed(4)}
+t_onset, tau, met = ${typeof tOnset === 'number' ? tOnset.toFixed(3) : 'None'}, ${typeof tau === 'number' ? tau.toFixed(3) : 'None'}, ${typeof met === 'number' ? met.toFixed(4) : 'None'}  # Set explicit values if undeclared in record
 
 # Execute forward model
 ssp = FSPSAdapter(filepath=find_default_fsps_grid()).load()

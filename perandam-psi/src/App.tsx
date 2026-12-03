@@ -4,6 +4,8 @@ import { SkyCanvas } from './components/SkyCanvas';
 import { CosmicTimeScrubber } from './components/CosmicTimeScrubber';
 import { Galaxy, CatalogManifest, FilterCurveData, SkyColorMode, ViewportMode } from './types/galaxy';
 import customGalaxiesData from './data/custom_galaxies.json';
+import goodsSUrl from './data/tng_goods_s_mock_508.json?url';
+import tng100Url from './data/tng_100_calibration.json?url';
 import { Layers } from 'lucide-react';
 
 const MilkyWayComparator3D = lazy(() =>
@@ -37,13 +39,13 @@ function loadDatasetManifest(id: DatasetId): Promise<CatalogManifest> {
   if (cached) return Promise.resolve(cached);
   const inflight = datasetInflight[id];
   if (inflight) return inflight;
-  const p = (
-    id === 'goods_s_mock'
-      ? import('./data/tng_goods_s_mock_508.json')
-      : import('./data/tng_100_calibration.json')
-  )
-    .then((mod) => {
-      const manifest = mod.default as unknown as CatalogManifest;
+  const assetUrl = id === 'goods_s_mock' ? goodsSUrl : tng100Url;
+  const p = fetch(assetUrl)
+    .then((res) => {
+      if (!res.ok) throw new Error(`HTTP ${res.status} loading dataset ${id}`);
+      return res.json() as Promise<CatalogManifest>;
+    })
+    .then((manifest) => {
       datasetCache[id] = manifest;
       return manifest;
     })
@@ -52,11 +54,6 @@ function loadDatasetManifest(id: DatasetId): Promise<CatalogManifest> {
     });
   datasetInflight[id] = p;
   return p;
-}
-
-// Prefetch default dataset asynchronously without blocking initial shell render
-if (typeof window !== 'undefined') {
-  void loadDatasetManifest('goods_s_mock');
 }
 
 const customGalaxies: Galaxy[] = ((customGalaxiesData as any)?.galaxies || []) as Galaxy[];
@@ -87,21 +84,26 @@ export const App: React.FC = () => {
     let cancelled = false;
     activeDatasetReqRef.current = datasetId;
     setIsDatasetLoading(true);
-    loadDatasetManifest(datasetId)
-      .then((manifest) => {
-        if (cancelled || activeDatasetReqRef.current !== datasetId) return;
-        setFieldCenter(manifest.field_center || DEFAULT_FIELD_CENTER[datasetId]);
-        setFilters(manifest.filters || []);
-        setGalaxies([...customGalaxies, ...(manifest.galaxies || [])]);
-        setIsDatasetLoading(false);
-      })
-      .catch(() => {
-        if (!cancelled && activeDatasetReqRef.current === datasetId) {
+    // Yield one frame/task so initial shell paint (FCP/LCP) settles cleanly before parsing dataset JSON
+    const timer = setTimeout(() => {
+      if (cancelled) return;
+      loadDatasetManifest(datasetId)
+        .then((manifest) => {
+          if (cancelled || activeDatasetReqRef.current !== datasetId) return;
+          setFieldCenter(manifest.field_center || DEFAULT_FIELD_CENTER[datasetId]);
+          setFilters(manifest.filters || []);
+          setGalaxies([...customGalaxies, ...(manifest.galaxies || [])]);
           setIsDatasetLoading(false);
-        }
-      });
+        })
+        .catch(() => {
+          if (!cancelled && activeDatasetReqRef.current === datasetId) {
+            setIsDatasetLoading(false);
+          }
+        });
+    }, 0);
     return () => {
       cancelled = true;
+      clearTimeout(timer);
     };
   }, [datasetId]);
 
@@ -326,7 +328,7 @@ export const App: React.FC = () => {
               onUpdateGalaxy={handleUpdateGalaxy}
               onOpenGalaxyTwin={() => handleViewportChange('twin')}
               externalZ={scrubberZ}
-              onExternalZChange={handleScrubberChange}
+              onExternalZChange={setScrubberZ}
               isConnected={isConnected}
             />
           </Suspense>

@@ -134,3 +134,23 @@ def test_report_json_serialization():
     assert reloaded["status"] == "CONFORMANT"
     assert isinstance(reloaded["modified_core_files"], list)
     assert isinstance(reloaded["external_plugin_files"], list)
+
+
+def test_working_tree_uncommitted_core_change_detected(monkeypatch):
+    """Uncommitted working-tree edits or untracked files under specsynth/ must be audited against the allowlist."""
+    import specsynth.governance.baseline_verifier as bv
+
+    orig_run = bv._run_git_cmd
+
+    def fake_run_git(args, cwd):
+        if args[:2] == ["status", "--porcelain"]:
+            return (0, "?? specsynth/unapproved_dirty_module.py\n M specsynth/core.py\n", "")
+        return orig_run(args, cwd)
+
+    monkeypatch.setattr(bv, "_run_git_cmd", fake_run_git)
+    repo_root = Path(__file__).resolve().parents[1]
+    res = bv.verify_frozen_baseline(repo_path=repo_root, strict=True)
+    assert res.status == "DRIFT_DETECTED"
+    assert res.passed is False
+    unauthorized_paths = [f["file_path"] for f in res.unauthorized_core_files]
+    assert "specsynth/unapproved_dirty_module.py" in unauthorized_paths

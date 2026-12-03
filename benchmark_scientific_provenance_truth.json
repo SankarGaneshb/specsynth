@@ -1,8 +1,8 @@
 {
-  "timestamp_utc": "2026-12-02T13:13:09.276936+00:00",
-  "commit_sha": "eee0f15e88ecc0f2842c8852878a27504535bb24",
+  "timestamp_utc": "2026-12-03T10:37:26.687493+00:00",
+  "commit_sha": "0e78bee74ca53bc08311577a30325baba2d88b35",
   "evidence_lineage": {
-    "tested_implementation_commit": "eee0f15e88ecc0f2842c8852878a27504535bb24",
+    "tested_implementation_commit": "0e78bee74ca53bc08311577a30325baba2d88b35",
     "lineage_note": "commit_sha identifies the exact implementation commit audited by this harness. A follow-up chore(evidence) commit recording this JSON has commit_sha as its git parent."
   },
   "milestone": "P1 / Issue #33",

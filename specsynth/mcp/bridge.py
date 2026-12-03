@@ -11,7 +11,7 @@ import json
 import logging
 import os
 import sys
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 from typing import Any, Dict
@@ -83,6 +83,19 @@ class BridgeHTTPHandler(BaseHTTPRequestHandler):
 
     def do_OPTIONS(self) -> None:
         self._set_cors_headers(204)
+
+    def _current_endpoint(self, path: str) -> str:
+        host_hdr = (self.headers.get("Host") if hasattr(self, "headers") and self.headers else None)
+        if not host_hdr and hasattr(self, "server") and self.server:
+            addr = self.server.server_address
+            host_hdr = f"{addr[0]}:{addr[1]}"
+        return f"http://{host_hdr or '127.0.0.1:8000'}{path}"
+
+    def _send_json_response(self, data: Any, *, default_status: int = 200, err_status: int = 400) -> int:
+        status = err_status if isinstance(data, dict) and "error" in data else default_status
+        self._set_cors_headers(status)
+        self.wfile.write(json.dumps(data, default=str).encode("utf-8"))
+        return status
 
     def do_GET(self) -> None:
         if not self._check_auth():
@@ -205,8 +218,10 @@ class BridgeHTTPHandler(BaseHTTPRequestHandler):
         elif path == "/api/inspect":
             idx_param = query.get("galaxy_idx", query.get("idx", [None]))[0]
             gid = query.get("galaxy_id", query.get("id", [None]))[0]
-            base = query.get("base", ["./run"])[0]
-            args = {"base": base}
+            base = query.get("base", [None])[0]
+            args: Dict[str, Any] = {"_endpoint": self._current_endpoint(path)}
+            if base is not None:
+                args["base"] = base
             if gid is not None:
                 args["galaxy_id"] = gid
             if idx_param is not None:
@@ -215,7 +230,11 @@ class BridgeHTTPHandler(BaseHTTPRequestHandler):
                 except ValueError:
                     args["galaxy_id"] = idx_param
             elif gid is None:
-                args["galaxy_idx"] = 0
+                self._send_json_response(
+                    {"error": "Specify galaxy_id or galaxy_idx query parameter for /api/inspect."},
+                    err_status=400,
+                )
+                return
 
             # Forward-modeling dynamic parameter overrides
             if "redshift" in query or "z" in query:
@@ -224,9 +243,8 @@ class BridgeHTTPHandler(BaseHTTPRequestHandler):
                 args["dust_av"] = float(query.get("dust_av", query.get("av", [None]))[0])
 
             data = mcp._tool_inspect_galaxy(args)
-            self._set_cors_headers(200)
-            self.wfile.write(json.dumps(data).encode("utf-8"))
-            print(f"[{now}] [Inspect API] GET /api/inspect ({args}) -> 200 OK")
+            status = self._send_json_response(data, err_status=400)
+            print(f"[{now}] [Inspect API] GET /api/inspect ({args}) -> {status}")
 
         elif path == "/api/system":
             data = mcp._tool_get_system_info({})
@@ -235,11 +253,17 @@ class BridgeHTTPHandler(BaseHTTPRequestHandler):
             print(f"[{now}] [System API] GET /api/system -> 200 OK (Hardware reported)")
 
         elif path == "/api/audit":
-            base = query.get("base", ["./run"])[0]
-            data = mcp._tool_run_sentry_audit({"base": base, "sample_size": 5000})
-            self._set_cors_headers(200)
-            self.wfile.write(json.dumps(data).encode("utf-8"))
-            print(f"[{now}] [Sentry Audit API] GET /api/audit (base={base}) -> 200 OK")
+            base = query.get("base", [None])[0]
+            sample_size = int(query.get("sample_size", [5000])[0])
+            audit_args: Dict[str, Any] = {
+                "sample_size": sample_size,
+                "_endpoint": self._current_endpoint(path),
+            }
+            if base is not None:
+                audit_args["base"] = base
+            data = mcp._tool_run_sentry_audit(audit_args)
+            status = self._send_json_response(data, err_status=503)
+            print(f"[{now}] [Sentry Audit API] GET /api/audit (base={base}) -> {status}")
 
         elif path == "/api/cosmology":
             z_val = float(query.get("redshift", query.get("z", [0.0]))[0])
@@ -251,19 +275,26 @@ class BridgeHTTPHandler(BaseHTTPRequestHandler):
             print(f"[{now}] [Cosmology API] GET /api/cosmology?z={z_val} -> 200 OK")
 
         elif path == "/api/galaxy3d":
-            gid = query.get("galaxy_id", query.get("id", ["TNG-0059"]))[0]
+            gid = query.get("galaxy_id", query.get("id", [None]))[0]
             frame = query.get("coordinate_frame", ["physical_rest"])[0]
-            data = mcp._tool_get_3d_galaxy({"galaxy_id": gid, "coordinate_frame": frame})
-            self._set_cors_headers(200)
-            self.wfile.write(json.dumps(data).encode("utf-8"))
-            print(f"[{now}] [Galaxy 3D API] GET /api/galaxy3d?id={gid} -> 200 OK")
+            g3d_args: Dict[str, Any] = {
+                "coordinate_frame": frame,
+                "_endpoint": self._current_endpoint(path),
+            }
+            if gid is not None:
+                g3d_args["galaxy_id"] = gid
+            data = mcp._tool_get_3d_galaxy(g3d_args)
+            status = self._send_json_response(data, err_status=404)
+            print(f"[{now}] [Galaxy 3D API] GET /api/galaxy3d?id={gid} -> {status}")
 
         elif path == "/api/evolution":
-            gid = query.get("galaxy_id", query.get("id", ["TNG-DISC-01"]))[0]
-            data = mcp._tool_get_evolution_track({"galaxy_id": gid})
-            self._set_cors_headers(200)
-            self.wfile.write(json.dumps(data).encode("utf-8"))
-            print(f"[{now}] [Evolution API] GET /api/evolution?id={gid} -> 200 OK")
+            gid = query.get("galaxy_id", query.get("id", [None]))[0]
+            ev_args: Dict[str, Any] = {"_endpoint": self._current_endpoint(path)}
+            if gid is not None:
+                ev_args["galaxy_id"] = gid
+            data = mcp._tool_get_evolution_track(ev_args)
+            status = self._send_json_response(data, err_status=404)
+            print(f"[{now}] [Evolution API] GET /api/evolution?id={gid} -> {status}")
 
         elif path == "/api/hypotheses":
             min_sig = float(query.get("min_sigma", [2.0])[0])
@@ -333,21 +364,20 @@ class BridgeHTTPHandler(BaseHTTPRequestHandler):
 
         elif path == "/api/cosmology":
             res = mcp._tool_calculate_cosmology(data)
-            self._set_cors_headers(200)
-            self.wfile.write(json.dumps(res).encode("utf-8"))
-            print(f"[{now}] [Cosmology API] POST /api/cosmology -> 200 OK")
+            status = self._send_json_response(res)
+            print(f"[{now}] [Cosmology API] POST /api/cosmology -> {status}")
 
         elif path == "/api/galaxy3d":
-            res = mcp._tool_get_3d_galaxy(data)
-            self._set_cors_headers(200)
-            self.wfile.write(json.dumps(res).encode("utf-8"))
-            print(f"[{now}] [Galaxy 3D API] POST /api/galaxy3d -> 200 OK")
+            payload_args = {**data, "_endpoint": self._current_endpoint(path)}
+            res = mcp._tool_get_3d_galaxy(payload_args)
+            status = self._send_json_response(res, err_status=404)
+            print(f"[{now}] [Galaxy 3D API] POST /api/galaxy3d -> {status}")
 
         elif path == "/api/evolution":
-            res = mcp._tool_get_evolution_track(data)
-            self._set_cors_headers(200)
-            self.wfile.write(json.dumps(res).encode("utf-8"))
-            print(f"[{now}] [Evolution API] POST /api/evolution -> 200 OK")
+            payload_args = {**data, "_endpoint": self._current_endpoint(path)}
+            res = mcp._tool_get_evolution_track(payload_args)
+            status = self._send_json_response(res, err_status=404)
+            print(f"[{now}] [Evolution API] POST /api/evolution -> {status}")
 
         elif path == "/api/hypotheses":
             res = mcp._tool_query_hypotheses(data)
@@ -396,7 +426,12 @@ def run_bridge_server(
     BridgeHTTPHandler.allow_remote = allow_remote
 
     server_address = (host, port)
-    httpd = HTTPServer(server_address, BridgeHTTPHandler)
+
+    class _ReusableThreadingHTTPServer(ThreadingHTTPServer):
+        allow_reuse_address = True
+        daemon_threads = True
+
+    httpd = _ReusableThreadingHTTPServer(server_address, BridgeHTTPHandler)
     auth_status = f"Enforced (Token: {resolved_token[:6]}...)" if resolved_token else "Disabled (Loopback Only)"
     banner = f"""
 ================================================================================

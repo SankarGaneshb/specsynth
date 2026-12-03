@@ -200,11 +200,13 @@ def test_mcp_integration():
     assert "cpu_threads" in sys_res
     print(f"  ✓ MCP specsynth_get_system_info succeeded: CPU threads = {sys_res['cpu_threads']}.")
 
-    # C. Scientific Sentry Audit Tool
+    # C. Scientific Sentry Audit Tool (canonical ScientificResultContract)
     audit_tool = server.tools["specsynth_run_sentry_audit"]["handler"]
     audit_res = audit_tool({"sample_size": 50})
-    assert "status" in audit_res
-    print(f"  ✓ MCP specsynth_run_sentry_audit succeeded: status = {audit_res['status']}.")
+    assert "dimensions" in audit_res and "result_contract_sha256" in audit_res, f"Expected ScientificResultContract, got: {audit_res}"
+    audit_payload = audit_res.get("payload", {})
+    assert "status" in audit_payload, f"Missing payload.status in Sentry audit result: {audit_res}"
+    print(f"  ✓ MCP specsynth_run_sentry_audit succeeded (ScientificResultContract): status = {audit_payload['status']}.")
 
 
 def test_zero_core_modifications():

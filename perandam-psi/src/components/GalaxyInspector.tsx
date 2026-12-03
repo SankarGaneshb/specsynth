@@ -70,6 +70,7 @@ export const GalaxyInspector: React.FC<GalaxyInspectorProps> = ({
     mags: Record<string, number>;
     sed?: number[][];
     executor: string;
+    executionProvenance?: ExecutionProvenance | null;
     latencyMs: number;
   } | null>(null);
   const [backendPulse, setBackendPulse] = useState<boolean>(false);
@@ -212,12 +213,14 @@ export const GalaxyInspector: React.FC<GalaxyInspectorProps> = ({
           return;
         }
         const data = await res.json();
-        // Explicit validation: reject malformed responses lacking fluxes or mags
-        const hasFluxes = Boolean(data && (data.fluxes_cgs || data.fluxes));
-        const hasMags = Boolean(data && (data.photometry || data.mags));
-        if (!hasFluxes || !hasMags) {
+        // Explicit validation against canonical ScientificResultContract
+        const payload = data?.payload;
+        const execProv = data?.execution_provenance;
+        const hasFluxes = Boolean(payload && payload.fluxes_cgs && typeof payload.fluxes_cgs === 'object');
+        const hasMags = Boolean(payload && payload.photometry && typeof payload.photometry === 'object');
+        if (!hasFluxes || !hasMags || !execProv?.engine) {
           if (activeFingerprintRef.current === reqFingerprint) {
-            setBackendError('Malformed backend payload: missing fluxes or photometry');
+            setBackendError('Malformed backend ScientificResultContract: missing payload fluxes, photometry, or execution provenance');
             setBackendCalculation(null);
           }
           return;
@@ -233,10 +236,21 @@ export const GalaxyInspector: React.FC<GalaxyInspectorProps> = ({
           setBackendCalculation({
             fingerprint: reqFingerprint,
             galaxyId: reqGalaxyId,
-            fluxes: data.fluxes_cgs || data.fluxes || {},
-            mags: data.photometry || data.mags || {},
-            sed: data.sed,
-            executor: data.execution_provenance?.executor || 'SpecSynth Python GEMM (:8000)',
+            fluxes: payload.fluxes_cgs,
+            mags: payload.photometry,
+            sed: payload.sed,
+            executor: execProv.engine,
+            executionProvenance: {
+              execution_mode: execProv.execution_mode || 'live_backend',
+              executor: execProv.engine,
+              backend_url: execProv.endpoint ?? null,
+              latency_ms: elapsed,
+              timestamp_utc: execProv.timestamp_utc ?? null,
+              is_dynamic_override: Boolean(data?.methods_config?.is_dynamic_override ?? true),
+              request_id: execProv.request_id ?? null,
+              input_fingerprint: execProv.input_fingerprint ?? reqFingerprint,
+              parameters_applied: execProv.parameters_applied || {},
+            },
             latencyMs: elapsed,
           });
           setBackendPulse(true);
@@ -285,17 +299,20 @@ export const GalaxyInspector: React.FC<GalaxyInspectorProps> = ({
     ? backendCalculation.mags
     : activeForwardModel.mags;
 
-  const activeExecutionProvenance: ExecutionProvenance = {
-    execution_mode: activeExecutionMode,
-    executor: activeExecutor,
-    backend_url: isConnected ? 'http://127.0.0.1:8000' : null,
-    latency_ms: activeLatencyMs,
-    timestamp_utc: new Date().toISOString(),
-    is_dynamic_override: isEdited,
-    request_id: hasValidBackendResult ? `req_${originGalaxy.id}_${currentZ.toFixed(2)}` : null,
-    input_fingerprint: currentFingerprint,
-    parameters_applied: isEdited ? { redshift: currentZ, dust_av: currentAv } : {},
-  };
+  const activeExecutionProvenance: ExecutionProvenance =
+    hasValidBackendResult && backendCalculation?.executionProvenance
+      ? backendCalculation.executionProvenance
+      : {
+          execution_mode: activeExecutionMode,
+          executor: activeExecutor,
+          backend_url: null,
+          latency_ms: activeExecutionMode === 'client_browser' ? activeLatencyMs : null,
+          timestamp_utc: originGalaxy.execution_provenance?.timestamp_utc ?? '',
+          is_dynamic_override: isEdited,
+          request_id: originGalaxy.execution_provenance?.request_id ?? null,
+          input_fingerprint: currentFingerprint,
+          parameters_applied: isEdited ? { redshift: currentZ, dust_av: currentAv } : {},
+        };
 
   const handleResetSliders = () => {
     setSliderZ(null);
@@ -330,7 +347,7 @@ export const GalaxyInspector: React.FC<GalaxyInspectorProps> = ({
         mags: currentMags,
         mag_errs: activeForwardModel.magErrs,
         snr: activeForwardModel.snr,
-        apparent_mag: activeForwardModel.apparentMag,
+        apparent_mag: activeForwardModel.apparentMag ?? originGalaxy.apparent_mag,
       });
     }
   };
@@ -342,15 +359,15 @@ export const GalaxyInspector: React.FC<GalaxyInspectorProps> = ({
     onClose();
   };
 
-  const tOnsetVal = originGalaxy.t_onset !== undefined ? originGalaxy.t_onset : 3.0;
-  const tauVal = originGalaxy.tau !== undefined ? originGalaxy.tau : 1.5;
-  const metVal = originGalaxy.metallicity !== undefined ? originGalaxy.metallicity : 0.0;
+  const tOnsetVal = originGalaxy.t_onset;
+  const tauVal = originGalaxy.tau;
+  const metVal = originGalaxy.metallicity;
   const tauDVal = currentAv / 1.086;
   const tauBVal = tauDVal * 2.0;
 
   const pythonSnippet = `"""
 Deterministic SpecSynth Reproduction for ${galaxy.id}
-Dataset Provenance: ${galaxy.provenance_type || (galaxy.subhalo_id ? `IllustrisTNG-100 Subhalo (${galaxy.subhalo_id})` : 'Simulation Calibration Sample')}
+Dataset Provenance: ${galaxy.source_provenance?.simulation || galaxy.provenance_type || 'Not Declared in Record'}
 Numerical Parity Tolerance: In-browser JS integration matches Python SpecSynth
 forward projection within |Δm| < 0.02 mag across all 6 NIRCam bands.
 """
@@ -367,9 +384,9 @@ log_mstar   = ${galaxy.log_mstar.toFixed(2)}
 redshift    = ${currentZ.toFixed(3)}
 av          = ${currentAv.toFixed(3)}
 sfr         = ${galaxy.sfr.toFixed(3)}  # M_sun/yr
-t_onset     = ${tOnsetVal.toFixed(3)}  # Gyr
-tau         = ${tauVal.toFixed(3)}  # Gyr e-folding timescale
-metallicity = ${metVal.toFixed(4)}  # log(Z/Z_sun)
+t_onset     = ${typeof tOnsetVal === 'number' ? tOnsetVal.toFixed(3) : 'None  # Not declared in record'}  # Gyr
+tau         = ${typeof tauVal === 'number' ? tauVal.toFixed(3) : 'None  # Not declared in record'}  # Gyr e-folding timescale
+metallicity = ${typeof metVal === 'number' ? metVal.toFixed(4) : 'None  # Not declared in record'}  # log(Z/Z_sun)
 tau_d       = ${tauDVal.toFixed(3)}  # Diffuse ISM dust
 tau_b       = ${tauBVal.toFixed(3)}  # Birth cloud dust
 
@@ -531,7 +548,7 @@ print("[OK] In-browser and Python numerical parity verified.")
               title="Active Execution: Computed live by SpecSynth Python GEMM (:8000)"
             >
               <Cpu className="w-3 h-3 text-cyan-400 animate-pulse" />
-              <span>Backend GEMM ({activeLatencyMs ?? 15}ms)</span>
+              <span>Backend GEMM{activeLatencyMs !== null ? ` (${activeLatencyMs}ms)` : ''}</span>
             </span>
           ) : activeExecutionMode === 'client_browser' ? (
             <span
@@ -799,19 +816,19 @@ print("[OK] In-browser and Python numerical parity verified.")
 
         {activeTab === 'sed' && (
           <SedPlot
-            sed={galaxy.sed}
+            sed={originGalaxy.sed}
             filters={filters}
             redshift={currentZ}
-            originalZ={galaxy.redshift}
+            originalZ={originGalaxy.redshift}
             dustAv={currentAv}
-            originalAv={galaxy.av}
+            originalAv={originGalaxy.av}
           />
         )}
 
         {activeTab === 'color-color' && (
           <ColorColorPlot
             allGalaxies={allGalaxies}
-            selectedGalaxy={galaxy}
+            selectedGalaxy={originGalaxy}
             currentZ={currentZ}
             currentAv={currentAv}
             filters={filters}
@@ -821,7 +838,7 @@ print("[OK] In-browser and Python numerical parity verified.")
         {activeTab === 'phot' && (
           <PhotometryBar
             mags={currentMags}
-            fluxes={activeForwardModel.fluxes}
+            fluxes={currentFluxes}
             magErrs={activeForwardModel.magErrs}
             snr={activeForwardModel.snr}
             filters={filters}
@@ -831,6 +848,7 @@ print("[OK] In-browser and Python numerical parity verified.")
         {activeTab === 'evolution' && (
           <div className="space-y-2.5">
             <SimulationEvolutionCard
+              activeTrackId={galaxy.id}
               currentRedshift={currentZ}
               onSelectRedshift={(z) => handleSliderChange(z, null)}
             />
@@ -893,7 +911,8 @@ print("[OK] In-browser and Python numerical parity verified.")
             </span>
             <span className="text-[11px] text-slate-300 truncate font-mono">
               {originGalaxy.source_provenance?.simulation ||
-                (originGalaxy.subhalo_id ? `TNG-100 Subhalo ${originGalaxy.subhalo_id}` : (originGalaxy.provenance_type || 'Catalog Extract'))}
+                originGalaxy.provenance_type ||
+                'Not Declared in Record'}
             </span>
           </div>
           <span className="text-[10px] text-cyan-400 group-hover:text-cyan-300 font-medium flex items-center space-x-0.5 flex-shrink-0">

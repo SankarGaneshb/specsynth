@@ -99,10 +99,10 @@ def test_end_to_end_scientific_workflow_over_transport(client_factory):
 
         # Step 2: Inspect Real Subhalo
         gal_data = client.call_tool("specsynth_inspect_galaxy", {"galaxy_id": "tng100_subhalo_009873"})
-        assert "galaxy_id" in gal_data
-        assert gal_data["galaxy_id"] == "tng100_subhalo_009873"
-        assert "physical_properties" in gal_data or "log_mstar" in gal_data or "stellar_mass_msun" in gal_data
-        assert "sed" in gal_data or "rest_frame_sed" in gal_data
+        assert "payload" in gal_data and gal_data["schema_version"] == "1.0.0"
+        assert gal_data["payload"]["galaxy_id"] == "tng100_subhalo_009873"
+        assert "physical_properties" in gal_data["payload"]
+        assert "sed" in gal_data["payload"]
 
         # Step 3: Cosmological Distances
         cosmo_data = client.call_tool("specsynth_calculate_cosmology", {"redshift": 1.5, "h0": 67.74, "om0": 0.3089})
@@ -113,16 +113,15 @@ def test_end_to_end_scientific_workflow_over_transport(client_factory):
 
         # Step 4: 3D Galaxy Particle Geometry
         g3d_data = client.call_tool("specsynth_get_3d_galaxy", {"galaxy_id": "tng100_subhalo_009873"})
-        assert "galaxy_id" in g3d_data
-        assert "total_particles" in g3d_data or "components" in g3d_data or "particle_count" in g3d_data
-        assert g3d_data.get("geometry_source") in ("simulation_derived", "procedural_illustrative")
+        assert g3d_data["payload"]["galaxy_id"] == "tng100_subhalo_009873"
+        assert "total_particles" in g3d_data["payload"] or "components" in g3d_data["payload"]
+        assert g3d_data["payload"].get("geometry_source") in ("simulation_derived", "procedural_illustrative")
 
         # Step 5: Cosmic Evolution Track
         evo_data = client.call_tool("specsynth_get_evolution_track", {"galaxy_id": "tng100_subhalo_424601"})
-        assert "galaxy_id" in evo_data
-        assert evo_data["galaxy_id"] == "tng100_subhalo_424601"
-        assert evo_data.get("data_mode") == "simulation_derived"
-        assert "main_branch" in evo_data or "timeline" in evo_data or "epochs" in evo_data
+        assert evo_data["payload"]["galaxy_id"] == "tng100_subhalo_424601"
+        assert evo_data["dimensions"]["3_data_classification"] == "simulation_derived"
+        assert "main_branch" in evo_data["payload"] or "timeline" in evo_data["payload"] or "epochs" in evo_data["payload"]
 
 
 # -----------------------------------------------------------------------------

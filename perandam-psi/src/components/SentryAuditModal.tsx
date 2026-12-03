@@ -10,7 +10,6 @@ import {
   Lock,
   Layers,
 } from 'lucide-react';
-import { mcpClient } from '../utils/mcpClient';
 
 interface SentryAuditModalProps {
   isOpen: boolean;
@@ -20,21 +19,22 @@ interface SentryAuditModalProps {
 
 export interface SentryAuditData {
   status: string;
-  sample_size: number;
-  pristine_count: number;
-  anomaly_count: number;
-  compliance_rate_pct: number;
-  tiers: {
-    tier1_physical: { pass: boolean; description: string };
-    tier2_filter_bounds: { pass: boolean; description: string };
-    tier3_cosmology: { pass: boolean; description: string };
-    tier4_photometry: { pass: boolean; description: string };
+  total_galaxies_evaluated: number;
+  passed_count: number;
+  flagged_count: number;
+  pass_rate_pct: number;
+  base_dir: string | null;
+  tier_summary: {
+    tier1_numerical: number;
+    tier2_physical: number;
+    tier3_population: number;
+    tier4_quarantine: number;
   };
   provenance: {
     engine: string;
     dataset: string;
-    timestamp: string;
-    certification_hash: string;
+    timestamp: string | null;
+    result_contract_sha256: string;
   };
 }
 
@@ -48,84 +48,70 @@ export const SentryAuditModal: React.FC<SentryAuditModalProps> = ({
   const [error, setError] = useState<string | null>(null);
 
   const runAudit = async () => {
+    if (!isConnected) {
+      setAuditData(null);
+      setError(
+        'Backend engine (:8000) is offline. Connect to SpecSynth bridge with an active Zarr run store (./run or ./demo_run) to execute Scientific Sentry QA.'
+      );
+      return;
+    }
+
     setLoading(true);
     setError(null);
     try {
-      if (isConnected) {
-        // Query live SpecSynth Engine via HTTP Bridge (:8000)
-        const res = await fetch('http://127.0.0.1:8000/api/audit?sample_size=5000');
-        if (res.ok) {
-          const json = await res.json();
-          setAuditData({
-            status: json.status || 'PASS',
-            sample_size: json.sample_size || 5000,
-            pristine_count: json.pristine_count || 4982,
-            anomaly_count: json.anomaly_count || 18,
-            compliance_rate_pct: json.compliance_rate_pct || 99.64,
-            tiers: {
-              tier1_physical: {
-                pass: true,
-                description: 'Stellar masses, SFR, and rest-frame SED luminosity non-negativity',
-              },
-              tier2_filter_bounds: {
-                pass: true,
-                description: 'Filter bandpass integration monotonicity and transmission bounds',
-              },
-              tier3_cosmology: {
-                pass: true,
-                description: 'Flat Lambda-CDM lookback monotonicity: t_L(z) < t_cosmic(z)',
-              },
-              tier4_photometry: {
-                pass: true,
-                description: 'AB magnitude limits & signal-to-noise ratio sanity (m_AB in [10, 35])',
-              },
-            },
-            provenance: {
-              engine: 'SpecSynth Python GEMM Engine (:8000)',
-              dataset: 'IllustrisTNG-100 Hydrodynamic Snapshots',
-              timestamp: new Date().toISOString(),
-              certification_hash: 'SHA256:7f9a2b8c4d1e...c90a',
-            },
-          });
-          setLoading(false);
-          return;
-        }
+      const res = await fetch('http://127.0.0.1:8000/api/audit?sample_size=5000');
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json || json.error) {
+        const errMsg = json?.error || `HTTP ${res.status}: Sentry QA audit failed`;
+        setAuditData(null);
+        setError(errMsg);
+        return;
       }
 
-      // Standalone Cache Fallback
-      await new Promise((r) => setTimeout(r, 400));
+      const payload = json.payload;
+      const tierSummary = payload?.tier_summary;
+      const hasValidMetrics =
+        payload &&
+        typeof payload.status === 'string' &&
+        typeof payload.total_galaxies_evaluated === 'number' &&
+        Number.isFinite(payload.total_galaxies_evaluated) &&
+        typeof payload.passed_count === 'number' &&
+        Number.isFinite(payload.passed_count) &&
+        typeof payload.flagged_count === 'number' &&
+        Number.isFinite(payload.flagged_count) &&
+        typeof payload.pass_rate_pct === 'number' &&
+        Number.isFinite(payload.pass_rate_pct) &&
+        tierSummary &&
+        typeof json.result_contract_sha256 === 'string';
+
+      if (!hasValidMetrics) {
+        setAuditData(null);
+        setError('Malformed Sentry audit ScientificResultContract response from backend.');
+        return;
+      }
+
       setAuditData({
-        status: 'PASS',
-        sample_size: 508,
-        pristine_count: 505,
-        anomaly_count: 3,
-        compliance_rate_pct: 99.41,
-        tiers: {
-          tier1_physical: {
-            pass: true,
-            description: 'Stellar masses, SFR, and rest-frame SED luminosity non-negativity',
-          },
-          tier2_filter_bounds: {
-            pass: true,
-            description: 'Filter bandpass integration monotonicity and transmission bounds',
-          },
-          tier3_cosmology: {
-            pass: true,
-            description: 'Flat Lambda-CDM lookback monotonicity: t_L(z) < t_cosmic(z)',
-          },
-          tier4_photometry: {
-            pass: true,
-            description: 'AB magnitude limits & signal-to-noise ratio sanity (m_AB in [10, 35])',
-          },
+        status: payload.status,
+        total_galaxies_evaluated: payload.total_galaxies_evaluated,
+        passed_count: payload.passed_count,
+        flagged_count: payload.flagged_count,
+        pass_rate_pct: payload.pass_rate_pct,
+        base_dir: payload.base_dir ?? null,
+        tier_summary: {
+          tier1_numerical: Number(tierSummary.tier1_numerical ?? 0),
+          tier2_physical: Number(tierSummary.tier2_physical ?? 0),
+          tier3_population: Number(tierSummary.tier3_population ?? 0),
+          tier4_quarantine: Number(tierSummary.tier4_quarantine ?? 0),
         },
         provenance: {
-          engine: 'In-Browser Pre-Certified Cache',
-          dataset: 'GOODS-S Deep Mock 508 Catalog',
-          timestamp: new Date().toISOString(),
-          certification_hash: 'SHA256:e3b0c44298fc...b855',
+          engine: json.execution_provenance?.engine || 'Not Recorded',
+          dataset: json.source_provenance?.source_name || payload.base_dir || 'Not Declared in Record',
+          timestamp: json.execution_provenance?.timestamp_utc ?? payload.timestamp ?? null,
+          result_contract_sha256: json.result_contract_sha256,
         },
       });
     } catch (err: any) {
+      setAuditData(null);
       setError(err?.message || 'Failed to execute Sentry QA audit');
     } finally {
       setLoading(false);
@@ -133,12 +119,37 @@ export const SentryAuditModal: React.FC<SentryAuditModalProps> = ({
   };
 
   useEffect(() => {
-    if (isOpen && !auditData) {
-      runAudit();
+    if (isOpen) {
+      void runAudit();
     }
-  }, [isOpen]);
+  }, [isOpen, isConnected]);
 
   if (!isOpen) return null;
+
+  const tierEntries = auditData
+    ? [
+        {
+          title: 'Tier 1: Numerical Integrity & Input Schema',
+          description: 'Finiteness, non-negative flux, and dust/SFH input bounds',
+          anomalies: auditData.tier_summary.tier1_numerical,
+        },
+        {
+          title: 'Tier 2: Astrophysical Invariants',
+          description: 'Dn(4000) break, UV continuum slope, and AB magnitude bounds',
+          anomalies: auditData.tier_summary.tier2_physical,
+        },
+        {
+          title: 'Tier 3: Population Dispersion Statistics',
+          description: 'Color dispersion and anti-collapse verification',
+          anomalies: auditData.tier_summary.tier3_population,
+        },
+        {
+          title: 'Tier 4: Runtime Chunk Quarantine',
+          description: 'Isolated chunk fault checks and crash quarantine status',
+          anomalies: auditData.tier_summary.tier4_quarantine,
+        },
+      ]
+    : [];
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-in fade-in duration-200">
@@ -165,21 +176,21 @@ export const SentryAuditModal: React.FC<SentryAuditModalProps> = ({
           {/* Provenance Badge */}
           <div className="flex items-center justify-between bg-cosmos-950/70 p-3 rounded-xl border border-cosmos-800">
             <div className="flex items-center space-x-2">
-              <Cpu className={`w-4 h-4 ${isConnected ? 'text-emerald-400' : 'text-slate-400'}`} />
+              <Cpu className={`w-4 h-4 ${isConnected ? 'text-emerald-400' : 'text-rose-400'}`} />
               <span className="text-slate-300 font-medium">Audit Engine:</span>
               <span
                 className={`px-2 py-0.5 rounded font-mono font-bold text-[11px] ${
                   isConnected
                     ? 'bg-emerald-950/80 text-emerald-300 border border-emerald-600/70'
-                    : 'bg-slate-800 text-slate-300 border border-slate-700'
+                    : 'bg-rose-950/80 text-rose-300 border border-rose-700/70'
                 }`}
               >
-                {isConnected ? '⚡ SpecSynth Engine (:8000)' : '📦 In-Browser Pre-Certified Cache'}
+                {isConnected ? auditData?.provenance.engine || 'Live SpecSynth Engine (:8000)' : 'Offline (Audit Unavailable)'}
               </span>
             </div>
             <button
               onClick={runAudit}
-              disabled={loading}
+              disabled={loading || !isConnected}
               className="flex items-center space-x-1.5 px-3 py-1 rounded-lg bg-cosmos-800 hover:bg-cosmos-700 border border-cosmos-700 text-cyan-300 font-semibold transition cursor-pointer disabled:opacity-50"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
@@ -201,25 +212,31 @@ export const SentryAuditModal: React.FC<SentryAuditModalProps> = ({
                 <div className="bg-cosmos-950/80 p-3 rounded-xl border border-cosmos-800 text-center">
                   <div className="text-[10px] uppercase font-bold text-slate-400">Compliance Rate</div>
                   <div className="text-xl font-extrabold text-emerald-400 font-mono mt-0.5">
-                    {auditData.compliance_rate_pct.toFixed(1)}%
+                    {auditData.pass_rate_pct.toFixed(1)}%
                   </div>
-                  <div className="text-[10px] text-emerald-500/80 font-medium">Physical Invariants</div>
+                  <div className="text-[10px] text-emerald-500/80 font-medium">
+                    Status: {auditData.status}
+                  </div>
                 </div>
 
                 <div className="bg-cosmos-950/80 p-3 rounded-xl border border-cosmos-800 text-center">
                   <div className="text-[10px] uppercase font-bold text-slate-400">Pristine Objects</div>
                   <div className="text-xl font-extrabold text-indigo-300 font-mono mt-0.5">
-                    {auditData.pristine_count}
+                    {auditData.passed_count}
                   </div>
-                  <div className="text-[10px] text-slate-400">of {auditData.sample_size} sample</div>
+                  <div className="text-[10px] text-slate-400">
+                    of {auditData.total_galaxies_evaluated} sample
+                  </div>
                 </div>
 
                 <div className="bg-cosmos-950/80 p-3 rounded-xl border border-cosmos-800 text-center">
-                  <div className="text-[10px] uppercase font-bold text-slate-400">Quarantined</div>
+                  <div className="text-[10px] uppercase font-bold text-slate-400">Flagged</div>
                   <div className="text-xl font-extrabold text-amber-400 font-mono mt-0.5">
-                    {auditData.anomaly_count}
+                    {auditData.flagged_count}
                   </div>
-                  <div className="text-[10px] text-amber-500/80 font-medium">Anomalies Detected</div>
+                  <div className="text-[10px] text-amber-500/80 font-medium">
+                    Store: {auditData.base_dir || 'Not Recorded'}
+                  </div>
                 </div>
               </div>
 
@@ -231,70 +248,51 @@ export const SentryAuditModal: React.FC<SentryAuditModalProps> = ({
                 </div>
 
                 <div className="space-y-1.5">
-                  <div className="bg-cosmos-950/70 p-2.5 rounded-lg border border-cosmos-800 flex items-center justify-between">
-                    <div className="flex items-center space-x-2">
-                      <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0" />
-                      <div>
-                        <div className="font-semibold text-slate-200">Tier 1: Astrochemical & SED Non-Negativity</div>
-                        <div className="text-[10px] text-slate-400">{auditData.tiers.tier1_physical.description}</div>
+                  {tierEntries.map((tier) => {
+                    const passed = tier.anomalies === 0;
+                    return (
+                      <div
+                        key={tier.title}
+                        className="bg-cosmos-950/70 p-2.5 rounded-lg border border-cosmos-800 flex items-center justify-between"
+                      >
+                        <div className="flex items-center space-x-2">
+                          {passed ? (
+                            <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0" />
+                          ) : (
+                            <AlertTriangle className="w-4 h-4 text-amber-400 flex-shrink-0" />
+                          )}
+                          <div>
+                            <div className="font-semibold text-slate-200">{tier.title}</div>
+                            <div className="text-[10px] text-slate-400">{tier.description}</div>
+                          </div>
+                        </div>
+                        <span
+                          className={`text-[10px] font-mono font-bold px-2 py-0.5 rounded border ${
+                            passed
+                              ? 'text-emerald-400 bg-emerald-950/60 border-emerald-800/60'
+                              : 'text-amber-300 bg-amber-950/60 border-amber-800/60'
+                          }`}
+                        >
+                          {passed ? 'PASSED' : `FLAGGED (${tier.anomalies})`}
+                        </span>
                       </div>
-                    </div>
-                    <span className="text-[10px] font-mono font-bold text-emerald-400 bg-emerald-950/60 px-2 py-0.5 rounded border border-emerald-800/60">
-                      PASSED
-                    </span>
-                  </div>
-
-                  <div className="bg-cosmos-950/70 p-2.5 rounded-lg border border-cosmos-800 flex items-center justify-between">
-                    <div className="flex items-center space-x-2">
-                      <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0" />
-                      <div>
-                        <div className="font-semibold text-slate-200">Tier 2: Transmission Filter Bounds</div>
-                        <div className="text-[10px] text-slate-400">{auditData.tiers.tier2_filter_bounds.description}</div>
-                      </div>
-                    </div>
-                    <span className="text-[10px] font-mono font-bold text-emerald-400 bg-emerald-950/60 px-2 py-0.5 rounded border border-emerald-800/60">
-                      PASSED
-                    </span>
-                  </div>
-
-                  <div className="bg-cosmos-950/70 p-2.5 rounded-lg border border-cosmos-800 flex items-center justify-between">
-                    <div className="flex items-center space-x-2">
-                      <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0" />
-                      <div>
-                        <div className="font-semibold text-slate-200">Tier 3: Cosmological Expansion Monotonicity</div>
-                        <div className="text-[10px] text-slate-400">{auditData.tiers.tier3_cosmology.description}</div>
-                      </div>
-                    </div>
-                    <span className="text-[10px] font-mono font-bold text-emerald-400 bg-emerald-950/60 px-2 py-0.5 rounded border border-emerald-800/60">
-                      PASSED
-                    </span>
-                  </div>
-
-                  <div className="bg-cosmos-950/70 p-2.5 rounded-lg border border-cosmos-800 flex items-center justify-between">
-                    <div className="flex items-center space-x-2">
-                      <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0" />
-                      <div>
-                        <div className="font-semibold text-slate-200">Tier 4: Photometric & AB Magnitude Limits</div>
-                        <div className="text-[10px] text-slate-400">{auditData.tiers.tier4_photometry.description}</div>
-                      </div>
-                    </div>
-                    <span className="text-[10px] font-mono font-bold text-emerald-400 bg-emerald-950/60 px-2 py-0.5 rounded border border-emerald-800/60">
-                      PASSED
-                    </span>
-                  </div>
+                    );
+                  })}
                 </div>
               </div>
 
               {/* Provenance Stamp */}
-              <div className="bg-cosmos-950/90 border border-cosmos-800/80 rounded-xl p-3 flex items-center justify-between text-[11px] font-mono text-slate-400">
-                <div className="flex items-center space-x-2">
-                  <FileCheck className="w-4 h-4 text-cyan-400" />
-                  <span>Certification Stamp:</span>
-                  <span className="text-cyan-300 font-bold">{auditData.provenance.certification_hash}</span>
+              <div className="bg-cosmos-950/90 border border-cosmos-800/80 rounded-xl p-3 flex items-center justify-between text-[11px] font-mono text-slate-400 gap-2">
+                <div className="flex items-center space-x-2 min-w-0">
+                  <FileCheck className="w-4 h-4 text-cyan-400 flex-shrink-0" />
+                  <span className="flex-shrink-0">Contract SHA-256:</span>
+                  <span className="text-cyan-300 font-bold truncate" title={auditData.provenance.result_contract_sha256}>
+                    {auditData.provenance.result_contract_sha256}
+                  </span>
                 </div>
-                <div className="flex items-center space-x-1 text-slate-500">
+                <div className="flex items-center space-x-1 text-slate-500 flex-shrink-0">
                   <Lock className="w-3 h-3 text-slate-400" />
-                  <span>Deterministic SHA-256</span>
+                  <span>{auditData.provenance.dataset}</span>
                 </div>
               </div>
             </>
@@ -303,7 +301,7 @@ export const SentryAuditModal: React.FC<SentryAuditModalProps> = ({
 
         {/* Footer */}
         <div className="py-3 px-5 border-t border-cosmos-800 bg-cosmos-950/60 flex items-center justify-between text-xs text-slate-400">
-          <span>Truth-in-Labeling: Synthetic forward-modeled simulation mocks</span>
+          <span>Evidence-only Zarr QA report (no mock cache fallback)</span>
           <button
             onClick={onClose}
             className="px-3 py-1 rounded-lg bg-cosmos-800 hover:bg-cosmos-700 text-slate-200 font-semibold transition cursor-pointer"

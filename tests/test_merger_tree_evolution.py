@@ -215,12 +215,12 @@ def test_truth_in_labeling_data_mode():
     # MCP tool returns simulation_derived for simulation requests
     mcp = SpecsynthMCPServer()
     res_sim = mcp._tool_get_evolution_track({"galaxy_id": "tng100_subhalo_424601", "data_mode": "simulation_derived"})
-    assert res_sim.get("data_mode") == "simulation_derived"
-    assert len(res_sim.get("main_branch", [])) == 10
+    assert res_sim["dimensions"]["3_data_classification"] == "simulation_derived"
+    assert len(res_sim["payload"].get("main_branch", [])) == 10
 
     # MCP tool returns illustrative_demo when demo mode requested
     res_demo = mcp._tool_get_evolution_track({"galaxy_id": "TNG-DISC-01", "data_mode": "illustrative_demo"})
-    assert res_demo.get("data_mode") == "illustrative_demo"
+    assert res_demo["dimensions"]["3_data_classification"] == "illustrative_demo"
 
 
 def test_fetch_script_and_manifest_reproducibility():

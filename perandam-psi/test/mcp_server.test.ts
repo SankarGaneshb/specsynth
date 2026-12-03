@@ -112,14 +112,16 @@ test('MCP Server: Tool Call psi_inspect_galaxy', async () => {
   const resp = await server.handleRequest(req);
   assert.strictEqual(resp.id, 4);
   const data = JSON.parse(resp.result.content[0].text);
-  assert.ok(data.id);
-  assert.ok(data.redshift > 0);
-  assert.ok(data.log_mstar >= 6);
-  assert.ok(data.mags);
-  assert.ok(data.fluxes_cgs);
-  assert.ok(data.fluxes_uJy);
-  assert.ok(typeof data.fluxes_uJy.jwst_f200w === 'number');
-  assert.ok(data.fluxes_uJy.jwst_f200w > 0);
+  assert.strictEqual(data.schema_version, '1.0.0');
+  assert.ok(typeof data.payload_sha256 === 'string' && data.payload_sha256.length === 64);
+  assert.ok(typeof data.result_contract_sha256 === 'string' && data.result_contract_sha256.length === 64);
+  assert.ok(data.payload.galaxy_id);
+  assert.ok(data.payload.redshift > 0);
+  assert.ok(data.payload.physical_properties.log_mstar >= 6);
+  assert.ok(data.payload.photometry);
+  assert.ok(data.payload.fluxes_cgs);
+  assert.ok(typeof data.payload.fluxes_cgs.jwst_f200w === 'number');
+  assert.ok(data.payload.fluxes_cgs.jwst_f200w > 0);
 });
 
 test('MCP Server: Tool Call psi_calculate_cosmology', async () => {

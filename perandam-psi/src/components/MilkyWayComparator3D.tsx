@@ -930,8 +930,8 @@ export const MilkyWayComparator3D: React.FC<MilkyWayComparator3DProps> = ({
             </span>
           </div>
           <div className="hidden xl:flex items-center text-xs text-slate-400 pl-3 border-l border-cosmos-800">
-            <span className="text-cyan-300/90 font-mono text-[11px] bg-cyan-950/70 px-2 py-0.5 rounded border border-cyan-700/50" title="Scientific Provenance: IllustrisTNG-100 Hydrodynamic Simulation Models compared against Milky Way standard reference">
-              SIMULATION BENCHMARK · IllustrisTNG-100 vs Milky Way Reference
+            <span className="text-cyan-300/90 font-mono text-[11px] bg-cyan-950/70 px-2 py-0.5 rounded border border-cyan-700/50" title="Comparative 3D stage inspecting active records alongside structural baselines">
+              3D GALAXY COMPARATOR · Active Stage vs Reference
             </span>
           </div>
         </div>
@@ -1344,13 +1344,17 @@ export const MilkyWayComparator3D: React.FC<MilkyWayComparator3DProps> = ({
         {/* Tab 2: Cosmic Timeline & Progenitor Lineage */}
         {!isSheetCollapsed && activeTab === 'timeline' && (() => {
           const targetGal = slots.find((s) => s.id !== 'MILKY_WAY') || galaxy;
-          const trackData = (evolutionTracksData as any)?.tracks?.[targetGal.id] || (evolutionTracksData as any)?.tracks?.['TNG-DISC-01'];
-          const hasTrack = trackData && trackData.main_branch && trackData.main_branch.length > 0;
+          const allTracks = (evolutionTracksData as any)?.tracks || {};
+          const trackData =
+            allTracks[targetGal.id] ||
+            Object.values(allTracks).find((t: any) => t?.galaxy_id === targetGal.id) ||
+            null;
+          const hasTrack = Boolean(trackData && trackData.main_branch && trackData.main_branch.length > 0);
 
           return (
             <div className="flex-1 overflow-x-auto flex flex-col justify-center px-2 py-1 space-y-1.5">
               {/* Progenitor Branch Header */}
-              {hasTrack && (
+              {hasTrack ? (
                 <div className="flex items-center justify-between text-[11px] font-mono text-slate-400 px-1">
                   <span className="flex items-center space-x-1.5 text-cyan-300 font-semibold">
                     <GitBranch className="w-3.5 h-3.5 text-cyan-400" />
@@ -1359,6 +1363,10 @@ export const MilkyWayComparator3D: React.FC<MilkyWayComparator3DProps> = ({
                   <span className="text-[10px] text-slate-500">
                     Merger Ancestry: {trackData.mergers?.length || 0} Events
                   </span>
+                </div>
+              ) : (
+                <div className="flex items-center justify-between text-[11px] font-mono text-amber-300/90 px-1">
+                  <span>No verified evolutionary track recorded for {targetGal.id} — showing loaded targets along cosmic timeline</span>
                 </div>
               )}
 

@@ -333,17 +333,33 @@ def verify_frozen_baseline(
         raise BaselineVerificationError(f"git diff failed between {resolved_baseline} and HEAD: {err}")
 
     # Also inspect uncommitted working tree changes
-    code_wt, wt_out, _ = _run_git_cmd(["status", "--porcelain"], repo_path)
+    code_wt, wt_out, wt_err = _run_git_cmd(["status", "--porcelain"], repo_path)
+    if code_wt != 0:
+        raise BaselineVerificationError(f"git status --porcelain failed: {wt_err}")
 
-    # Collect changed paths
-    changed_items: list[tuple[str, str]] = []  # (status, path)
+    # Collect changed paths (committed HEAD diff + uncommitted working tree changes)
+    changed_map: dict[str, str] = {}
     for line in diff_out.splitlines():
         line = line.strip()
         if not line:
             continue
         parts = line.split(maxsplit=1)
         if len(parts) == 2:
-            changed_items.append((parts[0], parts[1].replace("\\", "/")))
+            changed_map[parts[1].replace("\\", "/")] = parts[0]
+
+    for raw_line in wt_out.splitlines():
+        raw_line = raw_line.rstrip("\r\n")
+        if len(raw_line) < 4:
+            continue
+        wt_status = raw_line[:2].strip() or "M"
+        wt_path = raw_line[3:].strip()
+        if " -> " in wt_path:
+            wt_path = wt_path.split(" -> ", 1)[1].strip()
+        wt_path = wt_path.strip('"').replace("\\", "/")
+        if wt_path and wt_path not in changed_map:
+            changed_map[wt_path] = wt_status
+
+    changed_items: list[tuple[str, str]] = [(st, p) for p, st in sorted(changed_map.items())]
 
     # Process core files vs external plugin files
     modified_core: list[dict[str, Any]] = []

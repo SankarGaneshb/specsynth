@@ -90,7 +90,8 @@ def test_python_mcp_server_canonical_tool_calls():
         "params": {"name": "specsynth_inspect_galaxy", "arguments": {"galaxy_id": "TNG-0059"}},
     })
     res = json.loads(resp["result"]["content"][0]["text"])
-    assert "galaxy_id" in res or "galaxy_index" in res
+    assert "galaxy_id" in res["payload"]
+    assert res["schema_version"] == "1.0.0"
 
     # 4. specsynth_get_3d_galaxy
     resp = server.handle_request({
@@ -100,9 +101,9 @@ def test_python_mcp_server_canonical_tool_calls():
         "params": {"name": "specsynth_get_3d_galaxy", "arguments": {"galaxy_id": "TNG-0059"}},
     })
     res = json.loads(resp["result"]["content"][0]["text"])
-    assert res["galaxy_id"] == "TNG-0059"
-    assert res["geometry_source"] in ("simulation_derived", "procedural_illustrative")
-    assert "center_of_mass_kpc" in res
+    assert res["payload"]["galaxy_id"] == "TNG-0059"
+    assert res["payload"]["geometry_source"] in ("simulation_derived", "procedural_illustrative")
+    assert "center_of_mass_kpc" in res["payload"]
 
     # 5. specsynth_get_evolution_track
     resp = server.handle_request({
@@ -112,8 +113,8 @@ def test_python_mcp_server_canonical_tool_calls():
         "params": {"name": "specsynth_get_evolution_track", "arguments": {"galaxy_id": "TNG-DISC-01"}},
     })
     res = json.loads(resp["result"]["content"][0]["text"])
-    assert "main_branch" in res
-    assert len(res["main_branch"]) >= 5
+    assert "main_branch" in res["payload"]
+    assert len(res["payload"]["main_branch"]) >= 5
 
     # 6. specsynth_query_hypotheses
     resp = server.handle_request({

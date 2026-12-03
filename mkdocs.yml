@@ -86,6 +86,10 @@ nav:
       - Roadmap Mapping & Status: architecture/roadmap_mapping.md
       - Engine Capabilities Matrix: architecture/engine_capabilities_matrix.md
       - Perandam Space Intelligence (PSI): architecture/perandam_space_intelligence.md
+  - Governance:
+      - Reviewer Readiness Assessment: governance/reviewer_readiness_assessment.md
+      - Trust Anchor Threat Model: governance/TRUST_ANCHOR_THREAT_MODEL.md
+      - Project Scorecard: governance/SPECSYNTH_PROJECT_SCORECARD.md
   - TNG → JWST Validation:
       - Overview & Charter: science/tng-jwst-experiment.md
       - Readiness Assessment: science/tng-jwst-scientific-readiness-assessment.md

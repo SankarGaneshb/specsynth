@@ -317,6 +317,12 @@ export const ProvenanceModal: React.FC<ProvenanceModalProps> = ({
                     </span>
                   </div>
                   <div className="flex items-center justify-between p-1.5 rounded bg-cosmos-900 border border-cosmos-800/60">
+                    <span className="text-slate-400">Result Contract SHA-256:</span>
+                    <span className="text-indigo-300 truncate max-w-[340px]">
+                      {fullProvenanceManifest.result_contract_sha256}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between p-1.5 rounded bg-cosmos-900 border border-cosmos-800/60">
                     <span className="text-slate-400">QC Status:</span>
                     <span className="text-slate-200 font-semibold">{galaxy.sentry_status || 'Not Recorded'}</span>
                   </div>

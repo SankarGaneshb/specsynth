@@ -187,8 +187,8 @@ def audit_milestone_p5() -> dict:
         "params": {"name": "specsynth_inspect_galaxy", "arguments": {"galaxy_id": "0"}},
     })
     py_insp = json.loads(py_insp_resp["result"]["content"][0]["text"])
-    assert "data_mode" in py_insp, "data_mode missing from specsynth_inspect_galaxy response!"
-    assert "provenance" in py_insp, "provenance missing from specsynth_inspect_galaxy response!"
+    assert "dimensions" in py_insp and "3_data_classification" in py_insp["dimensions"], "ScientificResultContract missing from specsynth_inspect_galaxy!"
+    assert "source_provenance" in py_insp and "execution_provenance" in py_insp
 
     # 2. specsynth_get_3d_galaxy
     py_3d_resp = py_server.handle_request({
@@ -198,8 +198,8 @@ def audit_milestone_p5() -> dict:
         "params": {"name": "specsynth_get_3d_galaxy", "arguments": {"galaxy_id": "tng100_subhalo_real"}},
     })
     py_3d = json.loads(py_3d_resp["result"]["content"][0]["text"])
-    assert py_3d.get("data_mode") == "simulation_derived"
-    assert "provenance" in py_3d
+    assert py_3d["dimensions"]["3_data_classification"] == "simulation_derived"
+    assert "result_contract_sha256" in py_3d
 
     # 3. Node.js MCP parity call
     node_script = """
@@ -227,15 +227,17 @@ def audit_milestone_p5() -> dict:
         check=True,
     )
     node_out = json.loads(node_proc.stdout.strip())
-    assert node_out["inspect"]["data_mode"] == py_insp["data_mode"] == "cached_reference"
-    assert node_out["galaxy3d"]["data_mode"] == py_3d["data_mode"] == "simulation_derived"
+    assert node_out["inspect"]["dimensions"]["3_data_classification"] == py_insp["dimensions"]["3_data_classification"] == "cached_reference"
+    assert node_out["galaxy3d"]["dimensions"]["3_data_classification"] == py_3d["dimensions"]["3_data_classification"] == "simulation_derived"
+    assert node_out["inspect"]["payload_sha256"] == py_insp["payload_sha256"]
+    assert node_out["galaxy3d"]["payload_sha256"] == py_3d["payload_sha256"]
 
     results["checks"]["mcp_data_mode_parity"] = {
         "status": "PASS",
-        "py_inspect_mode": py_insp["data_mode"],
-        "node_inspect_mode": node_out["inspect"]["data_mode"],
-        "py_3d_mode": py_3d["data_mode"],
-        "node_3d_mode": node_out["galaxy3d"]["data_mode"],
+        "py_inspect_mode": py_insp["dimensions"]["3_data_classification"],
+        "node_inspect_mode": node_out["inspect"]["dimensions"]["3_data_classification"],
+        "py_3d_mode": py_3d["dimensions"]["3_data_classification"],
+        "node_3d_mode": node_out["galaxy3d"]["dimensions"]["3_data_classification"],
     }
     print("  [PASS] MCP schema and dual-runtime response parity verified.")
 

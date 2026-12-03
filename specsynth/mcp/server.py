@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -21,11 +22,19 @@ import numpy as np
 from specsynth.contracts.data_mode import (
     DataMode,
     ExecutionMode,
+    ExecutionProvenance,
+    ScientificValidationStatus,
+    SourceIdentityRecord,
     SourceProvenance,
     VerificationStatus,
     compute_file_sha256,
     resolve_source_identity,
     verify_simulation_asset,
+)
+from specsynth.contracts.result import (
+    ReproducibilityRecord,
+    ResultUncertainty,
+    ScientificResultContract,
 )
 from specsynth.contracts.mcp import (
     CANONICAL_MCP_TOOLS,
@@ -219,175 +228,356 @@ class SpecsynthMCPServer:
         sed_obs = [{"wave": round(float(w), 1), "flux": float(f)} for w, f in zip(w_obs, f_obs)]
         return sed_obs, fluxes_cgs, mags
 
+    def _resolve_zarr_base(self, explicit_base: Optional[str]) -> tuple[Optional[Path], Optional[str]]:
+        """
+        Resolve a synthesized Zarr store directory strictly without mock fallback.
+        - If explicit_base is provided, require <explicit_base>/galaxies.zarr directly.
+        - Otherwise check SPECSYNTH_BASE -> ./run -> ./demo_run for an active Zarr store.
+        """
+        if explicit_base is not None and str(explicit_base).strip():
+            candidate = Path(str(explicit_base)).expanduser()
+            if not candidate.is_absolute():
+                candidate = (REPO_ROOT / candidate).resolve()
+            if (candidate / "galaxies.zarr").exists():
+                return candidate, None
+            return None, (
+                f"Zarr store not found at '{explicit_base}' (missing galaxies.zarr). "
+                "Generate one with specsynth make-ssp / make-sfh / synth or pass an existing --base."
+            )
+
+        candidates: list[Path] = []
+        env_base = os.environ.get("SPECSYNTH_BASE")
+        if env_base and env_base.strip():
+            p = Path(env_base.strip()).expanduser()
+            candidates.append(p if p.is_absolute() else (REPO_ROOT / p))
+        candidates.extend([REPO_ROOT / "run", REPO_ROOT / "demo_run"])
+
+        for cand in candidates:
+            if (cand / "galaxies.zarr").exists():
+                return cand.resolve(), None
+        return None, (
+            "No synthesized Zarr store found (checked SPECSYNTH_BASE, ./run, ./demo_run). "
+            "Run specsynth make-ssp -> make-sfh -> synth first."
+        )
+
+    @staticmethod
+    def _seal_contract(
+        *,
+        result_id: str,
+        quantity_name: str,
+        physical_units: str,
+        source_provenance: SourceProvenance,
+        execution_provenance: ExecutionProvenance,
+        payload: dict[str, Any],
+        methods_config: Optional[dict[str, Any]] = None,
+        coordinate_frame: Optional[str] = None,
+        cosmology: Optional[dict[str, float]] = None,
+        validation_notes: Optional[str] = None,
+    ) -> dict[str, Any]:
+        """Construct and serialize an immutable canonical ScientificResultContract envelope."""
+        contract = ScientificResultContract(
+            result_id=result_id,
+            quantity_name=quantity_name,
+            physical_units=physical_units,
+            coordinate_frame=coordinate_frame,
+            cosmology=cosmology,
+            source_provenance=source_provenance,
+            execution_provenance=execution_provenance,
+            methods_config=methods_config or {},
+            payload=payload,
+            uncertainty=ResultUncertainty(status="not_estimated"),
+            scientific_validation=source_provenance.scientific_validation,
+            validation_notes=validation_notes,
+            reproducibility=ReproducibilityRecord(package_version="1.0.0"),
+        )
+        return contract.to_dict()
+
+    def _inspect_zarr_record(
+        self,
+        zarr_base: Path,
+        galaxy_idx: int,
+        *,
+        is_dynamic: bool,
+        endpoint: Optional[str],
+    ) -> dict[str, Any]:
+        """Inspect a synthesized Zarr catalog galaxy and seal it in ScientificResultContract."""
+        if is_dynamic:
+            return {
+                "error": (
+                    "Cannot compute dynamic forward model: base Zarr record contains pre-contracted "
+                    "outputs without a rest-frame 'sed' array. Run `specsynth synth` for new parameters."
+                )
+            }
+        details = tool_inspect_galaxy(base=str(zarr_base), galaxy_idx=galaxy_idx)
+        if details.get("output_type") == "not_found":
+            return {"error": f"No synthesized spectra or photometry found in Zarr store '{zarr_base}'."}
+
+        attrs_redshift: Optional[float] = details.get("redshift")
+        ssp_model: Optional[str] = None
+        ssp_desc: Optional[str] = None
+        igm_applied: Optional[bool] = None
+        try:
+            import zarr
+            spec_dir = zarr_base / "spectra.zarr"
+            if spec_dir.exists():
+                g_out = zarr.open_group(str(spec_dir), mode="r")
+                if attrs_redshift is None and "redshift" in g_out.attrs:
+                    attrs_redshift = float(g_out.attrs["redshift"])
+                if "igm" in g_out.attrs:
+                    igm_applied = bool(g_out.attrs["igm"])
+            ssp_dir = zarr_base / "ssp.zarr"
+            if ssp_dir.exists():
+                g_ssp = zarr.open_group(str(ssp_dir), mode="r")
+                ssp_model = g_ssp.attrs.get("model")
+                ssp_desc = g_ssp.attrs.get("description")
+        except Exception:
+            pass
+
+        dmode = DataMode.ANALYTICAL_MOCK if str(ssp_model).lower() == "toy" else DataMode.CACHED_REFERENCE
+        source_prov = SourceProvenance.declare_unverified(
+            data_mode=dmode,
+            source_name=f"specsynth_zarr:{zarr_base.name}",
+            source_id=galaxy_idx,
+            redshift=attrs_redshift,
+        )
+        exec_prov = ExecutionProvenance(
+            execution_mode=ExecutionMode.PRECOMPUTED_CACHED,
+            engine="SpecSynth Zarr Store",
+            endpoint=endpoint,
+            input_fingerprint=f"zarr:{zarr_base.name}:idx={galaxy_idx}",
+            parameters_applied={},
+        )
+        payload = {
+            **details,
+            "galaxy_id": f"zarr_idx_{galaxy_idx}",
+            "redshift": attrs_redshift,
+            "igm_applied": igm_applied,
+            "ssp_model": ssp_model,
+            "ssp_description": ssp_desc,
+            "base_dir": str(zarr_base.name),
+        }
+        return self._seal_contract(
+            result_id=f"inspect:zarr:{zarr_base.name}:{galaxy_idx}",
+            quantity_name="zarr_galaxy_record",
+            physical_units="M_sun; nJy / flux_units",
+            source_provenance=source_prov,
+            execution_provenance=exec_prov,
+            payload=payload,
+            methods_config={"base_dir": str(zarr_base.name), "galaxy_idx": galaxy_idx, "igm": igm_applied},
+        )
+
     def _tool_inspect_galaxy(self, args: Dict[str, Any]) -> Dict[str, Any]:
-        base = args.get("base") or str(REPO_ROOT / "run")
+        explicit_base = args.get("base")
+        endpoint = args.get("_endpoint")
         galaxy_id = args.get("galaxy_id")
         galaxy_idx_arg = args.get("galaxy_idx")
 
-        # 1. Try reading from Zarr if store exists
-        if galaxy_idx_arg is not None or (isinstance(galaxy_id, int) or (isinstance(galaxy_id, str) and galaxy_id.isdigit())):
-            idx = int(galaxy_idx_arg if galaxy_idx_arg is not None else galaxy_id)
+        has_z_override = "redshift" in args
+        has_av_override = "dust_av" in args
+        is_dynamic = has_z_override or has_av_override
+
+        # 1. Explicit Zarr inspection (--base supplied or integer galaxy_idx)
+        if explicit_base is not None or galaxy_idx_arg is not None or isinstance(galaxy_id, int):
+            idx = int(galaxy_idx_arg if galaxy_idx_arg is not None else (galaxy_id if isinstance(galaxy_id, int) else 0))
+            zarr_base, zarr_err = self._resolve_zarr_base(explicit_base)
+            if zarr_base is None:
+                return {"error": zarr_err}
+            return self._inspect_zarr_record(zarr_base, idx, is_dynamic=is_dynamic, endpoint=endpoint)
+
+        if galaxy_id is None:
+            return {"error": "specsynth_inspect_galaxy requires 'galaxy_id' or ('base' + 'galaxy_idx')."}
+
+        gid_str = str(galaxy_id).strip()
+
+        # 2. Authentic TNG-100 3D cutout specimen (reads real manifest only; fails closed on missing SED override)
+        if gid_str.lower() in ("tng100_subhalo_real", "tng100_subhalo_424601", "tng_424601", "424601"):
+            m_path = REPO_ROOT / "sample_models" / "3d" / "tng100_subhalo_real_manifest.json"
+            cutout_path = REPO_ROOT / "sample_models" / "3d" / "tng100_subhalo_real.hdf5"
+            if not m_path.exists() or not cutout_path.exists():
+                return {"error": "Authentic TNG cutout or manifest missing on disk."}
             try:
-                res = tool_inspect_galaxy(base=base, galaxy_idx=idx)
-                if "error" not in res and res.get("total_stellar_mass_msun") is not None:
-                    return res
-            except Exception:
-                pass
+                m_data = json.loads(m_path.read_text(encoding="utf-8"))
+                source_prov = SourceProvenance.from_verified_asset(
+                    str(cutout_path),
+                    str(m_path),
+                    data_mode=DataMode.SIMULATION_DERIVED,
+                )
+            except Exception as exc:
+                return {"error": f"Failed operative verification for '{gid_str}': {exc}"}
 
-        # 2. Check JSON mock catalogs (GOODS-S Mock or TNG Calibration)
-        gid_str = str(galaxy_id if galaxy_id is not None else galaxy_idx_arg or "0")
-        for cat_name in ("tng_goods_s_mock_508.json", "tng_100_calibration.json"):
+            if is_dynamic:
+                return {
+                    "error": (
+                        "Cannot compute dynamic forward model: rest-frame 'sed' array is not present in "
+                        f"record '{gid_str}' (this is a 3D morphology cutout model where a rest-frame SED array does not apply)."
+                    )
+                }
+
+            sim_meta = m_data.get("simulation") or {}
+            cosmo_meta = sim_meta.get("cosmology")
+            resolved_cosmo = (
+                {
+                    "H0": float(cosmo_meta["h"]) * 100.0 if "h" in cosmo_meta else float(cosmo_meta.get("H0", 0.0)),
+                    "Om0": float(cosmo_meta["omega_m"]),
+                    "Ol0": float(cosmo_meta["omega_lambda"]),
+                }
+                if isinstance(cosmo_meta, dict) and "omega_m" in cosmo_meta and "omega_lambda" in cosmo_meta
+                else None
+            )
+            exec_prov = ExecutionProvenance(
+                execution_mode=ExecutionMode.PRECOMPUTED_CACHED,
+                engine="SpecSynth Verified Asset Manifest Reader",
+                endpoint=endpoint,
+                input_fingerprint=f"{m_data.get('galaxy_id', gid_str)}:verified",
+                parameters_applied={},
+            )
+            total_mass = m_data.get("total_stellar_mass_msun")
+            payload = {
+                "galaxy_id": m_data.get("galaxy_id", gid_str),
+                "redshift": m_data.get("redshift"),
+                "physical_properties": {
+                    "total_stellar_mass_msun": total_mass,
+                    "log_mstar": round(float(np.log10(total_mass)), 4) if total_mass else None,
+                    "half_mass_radius_kpc": m_data.get("half_mass_radius_kpc"),
+                    "sfr": None,
+                    "av": None,
+                    "tau_diffuse": None,
+                    "tau_birth": None,
+                },
+                "photometry": {},
+                "fluxes_cgs": {},
+                "sed": [],
+                "sed_available": False,
+                "particle_counts": m_data.get("particle_counts"),
+            }
+            return self._seal_contract(
+                result_id=f"inspect:{payload['galaxy_id']}",
+                quantity_name="simulation_cutout_record",
+                physical_units="M_sun; kpc",
+                source_provenance=source_prov,
+                execution_provenance=exec_prov,
+                payload=payload,
+                methods_config={"manifest": m_path.name, "sed_available": False},
+                coordinate_frame=m_data.get("coordinate_frame"),
+                cosmology=resolved_cosmo,
+                validation_notes="Verified cutout byte checksum and manifest metadata; spectral photometry not stored in 3D cutout.",
+            )
+
+        # 3. Search calibrated/bundled catalogs (respect explicit dataset parameter—no silent cross-dataset switch)
+        requested_ds = args.get("dataset")
+        if requested_ds == "tng_100":
+            catalog_candidates = ("tng_100_calibration.json",)
+        elif requested_ds == "goods_s_mock":
+            catalog_candidates = ("tng_goods_s_mock_508.json",)
+        else:
+            catalog_candidates = ("tng_100_calibration.json", "tng_goods_s_mock_508.json")
+
+        for cat_name in catalog_candidates:
             cat_path = REPO_ROOT / "perandam-psi" / "src" / "data" / cat_name
-            if cat_path.exists():
-                try:
-                    with open(cat_path, "r", encoding="utf-8") as f:
-                        data = json.load(f)
-                    galaxies = data.get("galaxies", [])
-                    found = None
-                    if gid_str.isdigit() and int(gid_str) < len(galaxies):
-                        found = galaxies[int(gid_str)]
-                    if not found:
-                        for g in galaxies:
-                            if g.get("id", "").lower() == gid_str.lower():
-                                found = g
-                                break
-                    if not found and any(k in gid_str.lower() for k in ("424601", "real")):
-                        m_path = REPO_ROOT / "sample_models" / "3d" / "tng100_subhalo_real_manifest.json"
-                        if m_path.exists():
-                            try:
-                                with open(m_path, "r", encoding="utf-8") as mf:
-                                    m_data = json.load(mf)
-                                found = {
-                                    "id": m_data.get("galaxy_id", "tng100_subhalo_424601"),
-                                    "redshift": m_data.get("redshift", 0.0),
-                                    "log_mstar": float(np.log10(m_data.get("total_stellar_mass_msun", 3e9))),
-                                    "sfr": 1.25,
-                                    "av": 0.45,
-                                    "tau_diffuse": 0.45,
-                                    "tau_birth": 0.9,
-                                    "subhalo_id": 424601,
-                                    "data_mode": "simulation_derived",
-                                    "manifest_hash": m_data.get("checksums", {}).get("hdf5_sha256"),
-                                    "fluxes": {"jwst_f090w": 1.2e-18, "jwst_f150w": 1.8e-18, "jwst_f200w": 2.1e-18, "jwst_f277w": 1.9e-18, "jwst_f356w": 1.5e-18, "jwst_f444w": 1.1e-18},
-                                    "mags": {"jwst_f090w": 22.4, "jwst_f150w": 21.8, "jwst_f200w": 21.4, "jwst_f277w": 21.6, "jwst_f356w": 22.0, "jwst_f444w": 22.5},
-                                }
-                                cat_name = "tng100_subhalo_real_manifest.json"
-                            except Exception:
-                                pass
-                    if found:
-                        base_z = float(found.get("redshift", 0.0))
-                        base_av = float(found.get("av", 0.0))
-                        has_z_override = "redshift" in args
-                        has_av_override = "dust_av" in args
-                        z_val = float(args["redshift"]) if has_z_override else base_z
-                        av_val = float(args["dust_av"]) if has_av_override else base_av
-                        is_dynamic = has_z_override or has_av_override
+            if not cat_path.exists():
+                continue
+            try:
+                data = json.loads(cat_path.read_text(encoding="utf-8"))
+            except Exception as exc:
+                logger.warning("Error reading %s: %s", cat_name, exc)
+                continue
 
-                        if is_dynamic and found.get("sed"):
-                            sed_obs, fluxes_cgs, mags = self._forward_model_sed_and_photometry(
-                                found["sed"], base_z, z_val, base_av, av_val
-                            )
-                        else:
-                            sed_obs = found.get("sed", [])
-                            fluxes_cgs = found.get("fluxes", {})
-                            mags = found.get("mags", {})
+            galaxies = data.get("galaxies", [])
+            found = None
+            if gid_str.isdigit() and int(gid_str) < len(galaxies):
+                found = galaxies[int(gid_str)]
+            if not found:
+                for g in galaxies:
+                    if str(g.get("id", "")).lower() == gid_str.lower():
+                        found = g
+                        break
+            if not found:
+                continue
 
-                        # Source Provenance: Operative Verification against Authoritative Cutout
-                        cutout_path = REPO_ROOT / "sample_models" / "3d" / "tng100_subhalo_real.hdf5"
-                        is_target_tng = (
-                            found.get("id") == "tng_424601"
-                            or str(found.get("subhalo_id")) == "424601"
-                            or found.get("id") == "tng100_subhalo_real"
+            base_z = float(found.get("redshift", 0.0))
+            base_av = float(found.get("av", 0.0))
+            z_val = float(args["redshift"]) if has_z_override else base_z
+            av_val = float(args["dust_av"]) if has_av_override else base_av
+
+            if is_dynamic:
+                if not found.get("sed"):
+                    return {
+                        "error": (
+                            f"Cannot compute dynamic forward model for '{found.get('id', gid_str)}': "
+                            "rest-frame 'sed' array is not present in record."
                         )
-                        is_authentic = False
-                        v_status = "declared"
-                        dmode = found.get("data_mode") or "cached_reference"
-                        if str(dmode).strip().lower() == "live_computation":
-                            dmode = "unknown_unverified"
+                    }
+                sed_obs, fluxes_cgs, mags = self._forward_model_sed_and_photometry(
+                    found["sed"], base_z, z_val, base_av, av_val
+                )
+                exec_mode = ExecutionMode.LIVE_BACKEND
+                exec_engine = "SpecSynth Python Engine (BLAS/GEMM)"
+                applied_params: dict[str, Any] = {"redshift": z_val, "dust_av": av_val}
+            else:
+                sed_obs = found.get("sed", [])
+                fluxes_cgs = found.get("fluxes", {})
+                mags = found.get("mags", {})
+                exec_mode = ExecutionMode.PRECOMPUTED_CACHED
+                exec_engine = "Precomputed Reference Catalog Store"
+                applied_params = {}
 
-                        if is_target_tng and cutout_path.exists():
-                            status, _, _ = verify_simulation_asset(str(cutout_path))
-                            if status == VerificationStatus.VERIFIED:
-                                is_authentic = True
-                                v_status = "verified"
-                                dmode = "simulation_derived"
+            raw_dmode = found.get("data_mode")
+            if str(raw_dmode or "").strip().lower() == "live_computation":
+                raw_dmode = "unknown_unverified"
+            try:
+                parsed_dmode = DataMode.from_str(raw_dmode or DataMode.CACHED_REFERENCE.value)
+            except ValueError:
+                parsed_dmode = DataMode.UNKNOWN_UNVERIFIED
+            # Rule 2 fail-closed: unverified catalog items cannot claim simulation_derived
+            if parsed_dmode == DataMode.SIMULATION_DERIVED:
+                parsed_dmode = DataMode.CACHED_REFERENCE
 
-                        # Rule 2: Non-verified sources cannot claim simulation_derived
-                        if not is_authentic and dmode == "simulation_derived":
-                            dmode = "cached_reference"
-                            v_status = "declared"
+            declared_sim = (
+                (found.get("provenance") or {}).get("simulation")
+                or data.get("title")
+                or cat_name
+            )
+            source_prov = SourceProvenance.declare_unverified(
+                data_mode=parsed_dmode,
+                source_name=str(declared_sim),
+                source_id=found.get("subhalo_id"),
+                snapshot=found.get("snapshot"),
+                redshift=z_val,
+            )
+            exec_prov = ExecutionProvenance(
+                execution_mode=exec_mode,
+                engine=exec_engine,
+                endpoint=endpoint,
+                input_fingerprint=f"{found.get('id', gid_str)}:z={z_val:.4f}:av={av_val:.4f}",
+                parameters_applied=applied_params,
+            )
+            payload = {
+                "galaxy_id": found.get("id", gid_str),
+                "redshift": z_val,
+                "physical_properties": {
+                    "log_mstar": found.get("log_mstar"),
+                    "sfr": found.get("sfr"),
+                    "av": av_val,
+                    "tau_diffuse": found.get("tau_diffuse"),
+                    "tau_birth": found.get("tau_birth"),
+                },
+                "photometry": mags,
+                "fluxes_cgs": fluxes_cgs,
+                "sed": sed_obs,
+                "sed_available": bool(sed_obs),
+                "sentry_status": found.get("sentry_status"),
+            }
+            return self._seal_contract(
+                result_id=f"inspect:{payload['galaxy_id']}",
+                quantity_name="galaxy_sed_and_photometry",
+                physical_units="erg s^-1 cm^-2 A^-1; AB mag",
+                source_provenance=source_prov,
+                execution_provenance=exec_prov,
+                payload=payload,
+                methods_config={"catalog_file": cat_name, "is_dynamic_override": is_dynamic, **applied_params},
+            )
 
-                        source_prov = {
-                            "data_mode": dmode,
-                            "simulation": "IllustrisTNG-100-1" if is_authentic else (found.get("provenance", {}).get("simulation") or "Synthetic Mock Suite"),
-                            "snapshot": 99 if is_authentic else found.get("snapshot"),
-                            "subhalo_id": found.get("subhalo_id"),
-                            "dataset_name": cat_name,
-                            "catalog_file": cat_name,
-                            "checksum_sha256": (
-                                "8f5853a5fb4b5af9eaf2e67e39e9ce8c7bb04018d61c37b58d609f4731860c31"
-                                if is_authentic
-                                else (found.get("manifest_hash") or found.get("sha256"))
-                            ),
-                            "verification_status": v_status,
-                            "verified_authentic": is_authentic,
-                        }
-
-                        # Execution Provenance
-                        if is_dynamic:
-                            exec_prov = {
-                                "execution_mode": "live_backend",
-                                "executor": "SpecSynth Python Engine (BLAS/GEMM)",
-                                "backend_url": "http://127.0.0.1:8000",
-                                "timestamp_utc": datetime.now(timezone.utc).isoformat(),
-                                "is_dynamic_override": True,
-                                "parameters_applied": {"redshift": z_val, "dust_av": av_val},
-                            }
-                        else:
-                            exec_prov = {
-                                "execution_mode": "precomputed_cached",
-                                "executor": "Precomputed Reference Catalog Store",
-                                "backend_url": "http://127.0.0.1:8000",
-                                "timestamp_utc": datetime.now(timezone.utc).isoformat(),
-                                "is_dynamic_override": False,
-                                "parameters_applied": {},
-                            }
-
-                        return {
-                            "galaxy_id": found.get("id", gid_str),
-                            "data_mode": dmode,
-                            "redshift": z_val,
-                            "physical_properties": {
-                                "log_mstar": found.get("log_mstar"),
-                                "sfr": found.get("sfr"),
-                                "av": av_val,
-                                "tau_diffuse": found.get("tau_diffuse"),
-                                "tau_birth": found.get("tau_birth"),
-                            },
-                            "photometry": mags,
-                            "fluxes_cgs": fluxes_cgs,
-                            "sed": sed_obs,
-                            "source_provenance": source_prov,
-                            "execution_provenance": exec_prov,
-                            "provenance": {
-                                "data_mode": dmode,
-                                "source": f"{cat_name} (IllustrisTNG-100 Mock)",
-                                "engine": exec_prov["executor"],
-                                "sentry_status": found.get("sentry_status", "PASS"),
-                                "dynamic_override": is_dynamic,
-                                "source_provenance": source_prov,
-                                "execution_provenance": exec_prov,
-                            },
-                        }
-                except Exception as exc:
-                    logger.warning("Error inspecting galaxy %s in %s: %s", gid_str, cat_name, exc)
-
-        # Fallback to standard tool_inspect_galaxy
-        idx = int(galaxy_idx_arg or 0)
-        res = tool_inspect_galaxy(base=base, galaxy_idx=idx)
-        if isinstance(res, dict) and "error" not in res and "data_mode" not in res:
-            res["data_mode"] = "cached_reference"
-        return res
+        return {"error": f"Galaxy '{gid_str}' not found in requested dataset or catalog."}
 
     def _tool_calculate_cosmology(self, args: Dict[str, Any]) -> Dict[str, Any]:
         try:
@@ -421,164 +611,171 @@ class SpecsynthMCPServer:
         }
 
     def _tool_get_3d_galaxy(self, args: Dict[str, Any]) -> Dict[str, Any]:
-        galaxy_id = str(args.get("galaxy_id", "TNG-0059"))
+        galaxy_id = args.get("galaxy_id")
+        if not galaxy_id or not str(galaxy_id).strip():
+            return {"error": "specsynth_get_3d_galaxy requires a non-empty 'galaxy_id'."}
+        galaxy_id = str(galaxy_id).strip()
         coord_frame = str(args.get("coordinate_frame", "physical_rest"))
         max_particles = int(args.get("max_particles", 5000))
+        endpoint = args.get("_endpoint")
 
-        # Check sample models
+        # 1. Check sample_models/3d/ manifests
         sample_dir = REPO_ROOT / "sample_models" / "3d"
         manifest_p = sample_dir / f"{galaxy_id}_manifest.json"
         if not manifest_p.exists():
             if galaxy_id.lower() in ("tng100_subhalo_real", "tng100_subhalo_424601", "tng_424601", "424601"):
-                if (sample_dir / "tng100_subhalo_real_manifest.json").exists():
-                    manifest_p = sample_dir / "tng100_subhalo_real_manifest.json"
+                manifest_p = sample_dir / "tng100_subhalo_real_manifest.json"
             elif galaxy_id.lower() in ("mock", "mock_procedural_specimen", "procedural"):
-                if (sample_dir / "mock_procedural_specimen_manifest.json").exists():
-                    manifest_p = sample_dir / "mock_procedural_specimen_manifest.json"
+                manifest_p = sample_dir / "mock_procedural_specimen_manifest.json"
 
         if manifest_p.exists():
             try:
-                with open(manifest_p, "r", encoding="utf-8") as f:
-                    data = json.load(f)
-                
-                # Operative asset verification
-                linked_asset = data.get("linked_files", {}).get("hdf5_snapshot")
-                asset_path = (REPO_ROOT / linked_asset) if linked_asset else (manifest_p.with_suffix(".hdf5"))
-                v_status_enum, v_msg, m_data = verify_simulation_asset(str(asset_path), str(manifest_p))
-                is_verified = (v_status_enum == VerificationStatus.VERIFIED)
+                data = json.loads(manifest_p.read_text(encoding="utf-8"))
+            except Exception as exc:
+                return {"error": f"Malformed 3D manifest '{manifest_p.name}': {exc}"}
 
-                geom_src = data.get("geometry_source", "simulation_derived" if is_verified else "procedural_illustrative")
-                data_mode = "simulation_derived" if is_verified else (data.get("data_mode", "analytical_mock") if not is_verified and data.get("data_mode") != "simulation_derived" else "unknown_unverified")
-                sim_name = data.get("simulation", {}).get("name") if is_verified else (data.get("simulation_metadata", {}).get("simulation") or "Synthetic Procedural Model")
+            linked_asset = (data.get("linked_files") or {}).get("hdf5_snapshot")
+            asset_path = (REPO_ROOT / linked_asset) if linked_asset else manifest_p.with_suffix(".hdf5")
 
-                source_prov = {
-                    "data_mode": data_mode,
-                    "simulation": sim_name,
-                    "snapshot": data.get("simulation", {}).get("snapshot") or data.get("simulation_metadata", {}).get("snapshot", 99),
-                    "subhalo_id": data.get("simulation", {}).get("subhalo_id") or data.get("simulation_metadata", {}).get("subhalo_id"),
-                    "checksum_sha256": data.get("checksums", {}).get("hdf5_sha256") or data.get("provenance", {}).get("sha256"),
-                    "verification_status": v_status_enum.value,
-                    "verified_authentic": is_verified,
-                }
-                exec_prov = {
-                    "execution_mode": "precomputed_cached",
-                    "executor": "SpecSynth 3D Asset Store",
-                    "timestamp_utc": datetime.now(timezone.utc).isoformat(),
-                    "is_dynamic_override": False,
-                    "parameters_applied": {},
-                }
-                return {
-                    "galaxy_id": galaxy_id,
-                    "data_mode": data_mode,
-                    "geometry_source": geom_src,
-                    "coordinate_frame": coord_frame,
-                    "center_of_mass_kpc": data.get("center_of_mass_kpc", [0.0, 0.0, 0.0]),
-                    "half_mass_radius_kpc": data.get("half_mass_radius_kpc", 2.85),
-                    "total_stellar_mass_msun": data.get("total_stellar_mass_msun", 1.78e10),
-                    "simulation_metadata": data.get("simulation_metadata", {}),
-                    "total_particles": data.get("total_particles", 4000),
-                    "source_provenance": source_prov,
-                    "execution_provenance": exec_prov,
-                    "provenance": data.get("provenance", {
-                        "data_mode": data_mode,
-                        "geometry_source": geom_src,
-                        "source_file": str(manifest_p.name),
-                        "source_provenance": source_prov,
-                        "execution_provenance": exec_prov,
-                    }),
-                    "status": "LOADED_FROM_SNAPSHOT" if is_verified else "LOADED_UNVERIFIED",
-                }
-            except Exception:
-                pass
+            # Operative asset verification through immutable trust root
+            is_verified = False
+            source_prov: Optional[SourceProvenance] = None
+            try:
+                source_prov = SourceProvenance.from_verified_asset(
+                    str(asset_path),
+                    str(manifest_p),
+                    data_mode=DataMode.SIMULATION_DERIVED,
+                )
+                is_verified = True
+            except Exception as exc:
+                raw_dmode = data.get("data_mode")
+                if raw_dmode == "simulation_derived":
+                    raw_dmode = DataMode.UNKNOWN_UNVERIFIED.value
+                try:
+                    fallback_dmode = DataMode.from_str(raw_dmode or DataMode.ANALYTICAL_MOCK.value)
+                except ValueError:
+                    fallback_dmode = DataMode.UNKNOWN_UNVERIFIED
+                declared_sim = (
+                    (data.get("simulation") or {}).get("name")
+                    or (data.get("simulation_metadata") or {}).get("simulation")
+                    or (data.get("provenance") or {}).get("simulation")
+                    or manifest_p.stem
+                )
+                declared_snap = (
+                    (data.get("simulation") or {}).get("snapshot")
+                    or (data.get("simulation_metadata") or {}).get("snapshot")
+                )
+                declared_sub = (
+                    (data.get("simulation") or {}).get("subhalo_id")
+                    or (data.get("simulation_metadata") or {}).get("subhalo_id")
+                )
+                v_status_enum, _, _ = verify_simulation_asset(str(asset_path), str(manifest_p))
+                source_prov = SourceProvenance(
+                    data_mode=fallback_dmode,
+                    source_name=str(declared_sim),
+                    source_id=declared_sub,
+                    snapshot=declared_snap,
+                    redshift=data.get("redshift"),
+                    verification_status=(
+                        VerificationStatus.INVALID
+                        if v_status_enum == VerificationStatus.INVALID and asset_path.exists()
+                        else VerificationStatus.DECLARED
+                    ),
+                    parent_provenance={"verification_note": str(exc)},
+                )
 
-        # Check Perandam data catalogs (Calibrated mocks, NOT raw simulation cutouts)
+            geom_src = data.get("geometry_source") or (
+                "simulation_derived" if is_verified else "procedural_illustrative"
+            )
+            exec_prov = ExecutionProvenance(
+                execution_mode=ExecutionMode.PRECOMPUTED_CACHED,
+                engine="SpecSynth 3D Asset Store",
+                endpoint=endpoint,
+                input_fingerprint=f"galaxy3d:{galaxy_id}:{coord_frame}",
+                parameters_applied={"coordinate_frame": coord_frame, "max_particles": max_particles},
+            )
+            payload = {
+                "galaxy_id": data.get("galaxy_id", galaxy_id),
+                "geometry_source": geom_src,
+                "coordinate_frame": coord_frame,
+                "center_of_mass_kpc": data.get("center_of_mass_kpc"),
+                "half_mass_radius_kpc": data.get("half_mass_radius_kpc"),
+                "total_stellar_mass_msun": data.get("total_stellar_mass_msun"),
+                "particle_counts": data.get("particle_counts"),
+                "simulation_metadata": data.get("simulation_metadata"),
+                "total_particles": data.get("total_particles"),
+                "status": "LOADED_FROM_SNAPSHOT" if is_verified else "LOADED_UNVERIFIED",
+            }
+            return self._seal_contract(
+                result_id=f"galaxy3d:{payload['galaxy_id']}:{coord_frame}",
+                quantity_name="galaxy_3d_morphology",
+                physical_units="kpc; M_sun",
+                coordinate_frame=coord_frame,
+                source_provenance=source_prov,
+                execution_provenance=exec_prov,
+                payload=payload,
+                methods_config={"manifest": manifest_p.name, "coordinate_frame": coord_frame},
+            )
+
+        # 2. Check Perandam reference catalogs (explicit entries only)
         for cat_name in ("tng_100_calibration.json", "tng_goods_s_mock_508.json"):
             cat_path = REPO_ROOT / "perandam-psi" / "src" / "data" / cat_name
-            if cat_path.exists():
-                try:
-                    with open(cat_path, "r", encoding="utf-8") as f:
-                        cat_data = json.load(f)
-                    for g in cat_data.get("galaxies", []):
-                        if g.get("id", "").lower() == galaxy_id.lower():
-                            geom_src = "procedural_illustrative"
-                            data_mode = "analytical_mock"
-                            source_prov = {
-                                "data_mode": data_mode,
-                                "simulation": "Synthetic Procedural Model",
-                                "subhalo_id": g.get("subhalo_id"),
-                                "verification_status": "declared",
-                                "verified_authentic": False,
-                            }
-                            exec_prov = {
-                                "execution_mode": "precomputed_cached",
-                                "executor": "Perandam Reference Catalog Store",
-                                "timestamp_utc": datetime.now(timezone.utc).isoformat(),
-                                "is_dynamic_override": False,
-                                "parameters_applied": {},
-                            }
-                            return {
-                                "galaxy_id": g["id"],
-                                "data_mode": data_mode,
-                                "geometry_source": geom_src,
-                                "coordinate_frame": coord_frame,
-                                "center_of_mass_kpc": [0.0, 0.0, 0.0],
-                                "half_mass_radius_kpc": g.get("galaxy3d", {}).get("half_mass_radius_kpc", 2.5),
-                                "total_stellar_mass_msun": 10 ** g.get("log_mstar", 10.0),
-                                "components": g.get("galaxy3d", {}).get("components", {}),
-                                "source_provenance": source_prov,
-                                "execution_provenance": exec_prov,
-                                "provenance": {
-                                    "data_mode": data_mode,
-                                    "geometry_source": geom_src,
-                                    "catalog": cat_name,
-                                    "source_provenance": source_prov,
-                                    "execution_provenance": exec_prov,
-                                },
-                                "status": "LOADED_FROM_CATALOG",
-                            }
-                except Exception:
-                    pass
+            if not cat_path.exists():
+                continue
+            try:
+                cat_data = json.loads(cat_path.read_text(encoding="utf-8"))
+            except Exception:
+                continue
+            for g in cat_data.get("galaxies", []):
+                if str(g.get("id", "")).lower() == galaxy_id.lower():
+                    g3d = g.get("galaxy3d") or {}
+                    geom_src = g3d.get("geometry_source") or "procedural_illustrative"
+                    declared_sim = (g.get("provenance") or {}).get("simulation") or cat_data.get("title") or cat_name
+                    source_prov = SourceProvenance.declare_unverified(
+                        data_mode=DataMode.ANALYTICAL_MOCK,
+                        source_name=str(declared_sim),
+                        source_id=g.get("subhalo_id"),
+                        snapshot=g.get("snapshot"),
+                        redshift=g.get("redshift"),
+                    )
+                    exec_prov = ExecutionProvenance(
+                        execution_mode=ExecutionMode.PRECOMPUTED_CACHED,
+                        engine="Perandam Reference Catalog Store",
+                        endpoint=endpoint,
+                        input_fingerprint=f"galaxy3d:{g['id']}:{coord_frame}",
+                        parameters_applied={"coordinate_frame": coord_frame},
+                    )
+                    log_mstar = g.get("log_mstar")
+                    payload = {
+                        "galaxy_id": g["id"],
+                        "geometry_source": geom_src,
+                        "coordinate_frame": coord_frame,
+                        "center_of_mass_kpc": g3d.get("center_of_mass_kpc"),
+                        "half_mass_radius_kpc": g3d.get("half_mass_radius_kpc"),
+                        "total_stellar_mass_msun": (10 ** log_mstar) if log_mstar is not None else None,
+                        "components": g3d.get("components"),
+                        "status": "LOADED_FROM_CATALOG",
+                    }
+                    return self._seal_contract(
+                        result_id=f"galaxy3d:{g['id']}:{coord_frame}",
+                        quantity_name="galaxy_3d_morphology",
+                        physical_units="kpc; M_sun",
+                        coordinate_frame=coord_frame,
+                        source_provenance=source_prov,
+                        execution_provenance=exec_prov,
+                        payload=payload,
+                        methods_config={"catalog_file": cat_name, "coordinate_frame": coord_frame},
+                    )
 
-        # Standard clean fallback conforming to Galaxy3DContract
-        source_prov = {
-            "data_mode": "analytical_mock",
-            "simulation": "Synthetic Procedural Model",
-            "verification_status": "declared",
-            "verified_authentic": False,
-        }
-        exec_prov = {
-            "execution_mode": "precomputed_cached",
-            "executor": "Procedural Generator Fallback",
-            "timestamp_utc": datetime.now(timezone.utc).isoformat(),
-            "is_dynamic_override": False,
-            "parameters_applied": {},
-        }
-        return {
-            "galaxy_id": galaxy_id,
-            "data_mode": "analytical_mock",
-            "geometry_source": "procedural_illustrative",
-            "coordinate_frame": coord_frame,
-            "center_of_mass_kpc": [0.0, 0.0, 0.0],
-            "half_mass_radius_kpc": 2.5,
-            "total_stellar_mass_msun": 1e10,
-            "components": {
-                "star": {"count": min(max_particles, 2000), "sampled": True},
-            },
-            "source_provenance": source_prov,
-            "execution_provenance": exec_prov,
-            "provenance": {
-                "data_mode": "analytical_mock",
-                "geometry_source": "procedural_illustrative",
-                "source": "procedural_fallback",
-                "source_provenance": source_prov,
-                "execution_provenance": exec_prov,
-            },
-            "status": "PROCEDURAL_FALLBACK",
-        }
+        return {"error": f"3D galaxy model '{galaxy_id}' not found in verified manifests or catalogs."}
 
     def _tool_get_evolution_track(self, args: Dict[str, Any]) -> Dict[str, Any]:
-        galaxy_id = str(args.get("galaxy_id", "tng100_subhalo_424601"))
-        data_mode = args.get("data_mode")  # None, "simulation_derived", or "illustrative_demo"
+        galaxy_id = args.get("galaxy_id")
+        if not galaxy_id or not str(galaxy_id).strip():
+            return {"error": "specsynth_get_evolution_track requires a non-empty 'galaxy_id'."}
+        galaxy_id = str(galaxy_id).strip()
+        endpoint = args.get("_endpoint")
+        data_mode = args.get("data_mode")
         if str(data_mode or "").strip().lower() == "live_computation":
             return {
                 "error": (
@@ -587,121 +784,87 @@ class SpecsynthMCPServer:
                 )
             }
 
-        # Check for genuine SubLink simulation requests
         is_sim_request = (
             data_mode == "simulation_derived"
             or "subhalo" in galaxy_id.lower()
             or "sublink" in galaxy_id.lower()
-            or galaxy_id.strip() in ("424601", "tng100_subhalo_424601", "TNG-SUBLINK-424601")
+            or galaxy_id in ("424601", "tng100_subhalo_424601", "TNG-SUBLINK-424601")
         )
 
+        # 1. Verified on-disk SubLink merger tree
         if is_sim_request and data_mode != "illustrative_demo":
-            # Operatively verify authentic SubLink tree on disk
             sublink_manifest = REPO_ROOT / "sample_models" / "evolution" / "tng100_subhalo_424601_sublink_manifest.json"
             sublink_tree = REPO_ROOT / "sample_models" / "evolution" / "tng100_subhalo_424601_sublink_tree.json"
-            if sublink_tree.exists() and sublink_manifest.exists():
-                v_status_enum, _, _ = verify_simulation_asset(str(sublink_tree), str(sublink_manifest))
-                if v_status_enum == VerificationStatus.VERIFIED:
-                    try:
-                        from specsynth.evolution import build_tng_sublink_track
-                        track = build_tng_sublink_track(subhalo_id=424601)
-                        res = track.to_dict()
-                        res["data_mode"] = "simulation_derived"
-                        res["source_provenance"] = {
-                            "data_mode": "simulation_derived",
-                            "simulation": "IllustrisTNG-100-1",
-                            "subhalo_id": 424601,
-                            "checksum_sha256": "10ac59358b957c97ccf4628073f17b2d201713614a9c1cc702ff8651bf108b40",
-                            "verification_status": "verified",
-                            "verified_authentic": True,
-                        }
-                        res["execution_provenance"] = {
-                            "execution_mode": "precomputed_cached",
-                            "executor": "SpecSynth SubLink Merger Tree Provider",
-                            "timestamp_utc": datetime.now(timezone.utc).isoformat(),
-                            "is_dynamic_override": False,
-                            "parameters_applied": {},
-                        }
-                        return res
-                    except Exception as exc:
-                        logger.warning("Error loading SubLink merger tree track: %s", exc)
+            if not sublink_tree.exists() or not sublink_manifest.exists():
+                if data_mode == "simulation_derived":
+                    return {"error": "Cannot assert simulation_derived evolution track: verified SubLink asset/manifest missing."}
+            else:
+                try:
+                    source_prov = SourceProvenance.from_verified_asset(
+                        str(sublink_tree),
+                        str(sublink_manifest),
+                        data_mode=DataMode.SIMULATION_DERIVED,
+                    )
+                    from specsynth.evolution import build_tng_sublink_track
+                    track = build_tng_sublink_track(subhalo_id=int(source_prov.source_id or 424601))
+                    track_dict = track.to_dict()
+                    exec_prov = ExecutionProvenance(
+                        execution_mode=ExecutionMode.PRECOMPUTED_CACHED,
+                        engine="SpecSynth SubLink Merger Tree Provider",
+                        endpoint=endpoint,
+                        input_fingerprint=f"evolution:{track_dict.get('galaxy_id', galaxy_id)}",
+                        parameters_applied={},
+                    )
+                    return self._seal_contract(
+                        result_id=f"evolution:{track_dict.get('galaxy_id', galaxy_id)}",
+                        quantity_name="galaxy_evolution_track",
+                        physical_units="M_sun; M_sun/yr; kpc; Gyr",
+                        source_provenance=source_prov,
+                        execution_provenance=exec_prov,
+                        payload=track_dict,
+                        methods_config={"manifest": sublink_manifest.name, "tree_type": "SubLink"},
+                    )
+                except Exception as exc:
+                    if data_mode == "simulation_derived":
+                        return {"error": f"Failed operative SubLink verification: {exc}"}
 
-        # 1. Check bundled tracks in perandam-psi (analytical mock suite)
+        # 2. Bundled tracks in perandam-psi/src/data/evolution_tracks.json (fail closed to declared mock/demo)
         tracks_file = REPO_ROOT / "perandam-psi" / "src" / "data" / "evolution_tracks.json"
         if tracks_file.exists():
             try:
-                with open(tracks_file, "r", encoding="utf-8") as f:
-                    manifest = json.load(f)
+                manifest = json.loads(tracks_file.read_text(encoding="utf-8"))
                 tracks = manifest.get("tracks", {})
                 for tid, trk in tracks.items():
-                    if tid.lower() == galaxy_id.lower() or trk.get("galaxy_id", "").lower() == galaxy_id.lower():
-                        # Determine data mode: preserve illustrative_demo when requested or fail closed to analytical_mock
+                    if tid.lower() == galaxy_id.lower() or str(trk.get("galaxy_id", "")).lower() == galaxy_id.lower():
                         req_mode = str(data_mode or "").strip().lower()
-                        if req_mode == "illustrative_demo":
-                            mode = "illustrative_demo"
-                        else:
-                            mode = "analytical_mock"
-
-                        res = dict(trk)
-                        res["data_mode"] = mode
-                        res["source_provenance"] = {
-                            "data_mode": mode,
-                            "simulation": "Illustrative Evolution Model" if mode == "illustrative_demo" else "Synthetic Evolution Suite",
-                            "subhalo_id": res.get("subhalo_id"),
-                            "verification_status": "declared",
-                            "verified_authentic": False,
-                        }
-                        res["execution_provenance"] = {
-                            "execution_mode": "precomputed_cached",
-                            "executor": "Perandam Evolution Store",
-                            "timestamp_utc": datetime.now(timezone.utc).isoformat(),
-                            "is_dynamic_override": False,
-                            "parameters_applied": {},
-                        }
-                        return res
+                        mode = DataMode.ILLUSTRATIVE_DEMO if req_mode == "illustrative_demo" else DataMode.ANALYTICAL_MOCK
+                        src_name = "Illustrative Evolution Model" if mode == DataMode.ILLUSTRATIVE_DEMO else "Synthetic Evolution Suite"
+                        source_prov = SourceProvenance.declare_unverified(
+                            data_mode=mode,
+                            source_name=src_name,
+                            source_id=trk.get("subhalo_id"),
+                        )
+                        exec_prov = ExecutionProvenance(
+                            execution_mode=ExecutionMode.PRECOMPUTED_CACHED,
+                            engine="Perandam Evolution Store",
+                            endpoint=endpoint,
+                            input_fingerprint=f"evolution:{trk.get('galaxy_id', galaxy_id)}",
+                            parameters_applied={},
+                        )
+                        payload = dict(trk)
+                        return self._seal_contract(
+                            result_id=f"evolution:{payload.get('galaxy_id', galaxy_id)}",
+                            quantity_name="galaxy_evolution_track",
+                            physical_units="M_sun; M_sun/yr; kpc; Gyr",
+                            source_provenance=source_prov,
+                            execution_provenance=exec_prov,
+                            payload=payload,
+                            methods_config={"catalog_file": tracks_file.name},
+                        )
             except Exception as exc:
                 logger.warning("Error reading evolution tracks file: %s", exc)
 
-        # 2. Dynamically generate via specsynth.evolution
-        try:
-            from specsynth.evolution import (
-                build_tng_sublink_track,
-                generate_highz_starburst_evolution_track,
-                generate_reference_tng_evolution_track,
-            )
-            if data_mode == "simulation_derived":
-                res = build_tng_sublink_track().to_dict()
-                res["source_provenance"] = {
-                    "data_mode": "simulation_derived",
-                    "simulation": "IllustrisTNG-100-1",
-                    "subhalo_id": 424601,
-                    "verified_authentic": True,
-                }
-                res["execution_provenance"] = {
-                    "execution_mode": "precomputed_cached",
-                    "executor": "SpecSynth SubLink Merger Tree Provider",
-                    "timestamp_utc": datetime.now(timezone.utc).isoformat(),
-                }
-                return res
-
-            if "starburst" in galaxy_id.lower() or "anom" in galaxy_id.lower():
-                contract = generate_highz_starburst_evolution_track()
-            else:
-                contract = generate_reference_tng_evolution_track()
-            res = contract.to_dict()
-            res["source_provenance"] = {
-                "data_mode": res.get("data_mode", "illustrative_demo"),
-                "simulation": "Synthetic Evolution Model",
-                "verified_authentic": False,
-            }
-            res["execution_provenance"] = {
-                "execution_mode": "precomputed_cached",
-                "executor": "SpecSynth Dynamic Evolution Generator",
-                "timestamp_utc": datetime.now(timezone.utc).isoformat(),
-            }
-            return res
-        except Exception as exc:
-            return {"error": f"Failed to generate evolutionary track for {galaxy_id}: {str(exc)}"}
+        return {"error": f"Evolutionary track '{galaxy_id}' not found."}
 
     def _tool_query_hypotheses(self, args: Dict[str, Any]) -> Dict[str, Any]:
         min_sigma = float(args.get("min_sigma", 2.0))
@@ -731,7 +894,7 @@ class SpecsynthMCPServer:
             except Exception as exc:
                 return {"error": f"Failed to query hypotheses: {str(exc)}"}
 
-        return self._tool_load_tng_demo(args)
+        return {"error": f"Discovery catalog not found: {cat_path}"}
 
     def _tool_check_bridge_status(self, args: Dict[str, Any]) -> Dict[str, Any]:
         host = args.get("host", "http://127.0.0.1:8000")
@@ -749,36 +912,53 @@ class SpecsynthMCPServer:
             return {"status": "OFFLINE", "message": str(exc)}
 
     def _tool_run_sentry_audit(self, args: Dict[str, Any]) -> Dict[str, Any]:
-        base = args.get("base") or str(REPO_ROOT / "run")
+        explicit_base = args.get("base")
+        endpoint = args.get("_endpoint")
         size = int(args.get("sample_size", 10000))
+        zarr_base, zarr_err = self._resolve_zarr_base(explicit_base)
+        if zarr_base is None:
+            return {"error": zarr_err}
+
         try:
-            return tool_run_sentry_audit(base=base, sample_size=size)
+            report = tool_run_sentry_audit(base=str(zarr_base), sample_size=size)
         except Exception as exc:
-            # Fallback to auditing bundled JSON mock catalog if no active Zarr store exists in ./run
-            mock_file = REPO_ROOT / "perandam-psi" / "src" / "data" / "tng_goods_s_mock_508.json"
-            if mock_file.exists():
-                try:
-                    with open(mock_file, "r", encoding="utf-8") as f:
-                        data = json.load(f)
-                    galaxies = data.get("galaxies", [])
-                    anomalies = [g for g in galaxies if g.get("sentry_status") == "ANOMALY"]
-                    pristine = len(galaxies) - len(anomalies)
-                    rate = (pristine / len(galaxies) * 100.0) if galaxies else 100.0
-                    return {
-                        "status": "PASS" if len(anomalies) == 0 else "ANOMALIES_DETECTED",
-                        "sample_size": len(galaxies),
-                        "pristine_count": pristine,
-                        "anomaly_count": len(anomalies),
-                        "compliance_rate_pct": round(rate, 2),
-                        "provenance": {
-                            "engine": "SpecSynth Sentry In-Flight Validator",
-                            "source": "tng_goods_s_mock_508.json (IllustrisTNG-100 Mock)",
-                            "certification": "SHA256:7f9a2b8c4d1e",
-                        },
-                    }
-                except Exception:
-                    pass
-            return {"status": "ERROR", "error": str(exc)}
+            return {"error": f"Sentry audit failed on Zarr store '{zarr_base}': {exc}"}
+
+        ssp_model: Optional[str] = None
+        try:
+            import zarr
+            ssp_dir = zarr_base / "ssp.zarr"
+            if ssp_dir.exists():
+                g_ssp = zarr.open_group(str(ssp_dir), mode="r")
+                ssp_model = g_ssp.attrs.get("model")
+        except Exception:
+            pass
+
+        dmode = DataMode.ANALYTICAL_MOCK if str(ssp_model).lower() == "toy" else DataMode.CACHED_REFERENCE
+        source_prov = SourceProvenance.declare_unverified(
+            data_mode=dmode,
+            source_name=f"specsynth_zarr:{zarr_base.name}",
+        )
+        exec_prov = ExecutionProvenance(
+            execution_mode=ExecutionMode.LIVE_BACKEND,
+            engine="SpecSynth Scientific Sentry Engine",
+            endpoint=endpoint,
+            input_fingerprint=f"audit:{zarr_base.name}:n={size}",
+            parameters_applied={"sample_size": size, "base_dir": zarr_base.name},
+        )
+        payload = {
+            **report,
+            "base_dir": zarr_base.name,
+        }
+        return self._seal_contract(
+            result_id=f"sentry_audit:{zarr_base.name}",
+            quantity_name="sentry_qa_audit_report",
+            physical_units="count; percent",
+            source_provenance=source_prov,
+            execution_provenance=exec_prov,
+            payload=payload,
+            methods_config={"base_dir": zarr_base.name, "sample_size": size, "ssp_model": ssp_model},
+        )
 
     def _tool_remediate_catalog(self, args: Dict[str, Any]) -> Dict[str, Any]:
         if not args.get("confirm_destructive"):

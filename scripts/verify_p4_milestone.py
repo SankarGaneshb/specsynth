@@ -205,9 +205,10 @@ def main() -> None:
         "params": {"name": "specsynth_get_3d_galaxy", "arguments": {"galaxy_id": "TNG-0059"}},
     })
     g3d_data = json.loads(galaxy_3d_resp["result"]["content"][0]["text"])
-    if g3d_data["geometry_source"] not in ("simulation_derived", "procedural_illustrative"):
-        fail_item(f"Invalid geometry_source: {g3d_data.get('geometry_source')}")
-    pass_item(f"3D Galaxy retrieved: id={g3d_data['galaxy_id']}, source={g3d_data['geometry_source']}, r_1/2={g3d_data['half_mass_radius_kpc']} kpc")
+    g3d_payload = g3d_data["payload"]
+    if g3d_payload["geometry_source"] not in ("simulation_derived", "procedural_illustrative"):
+        fail_item(f"Invalid geometry_source: {g3d_payload.get('geometry_source')}")
+    pass_item(f"3D Galaxy retrieved: id={g3d_payload['galaxy_id']}, source={g3d_payload['geometry_source']}, r_1/2={g3d_payload['half_mass_radius_kpc']} kpc")
 
     # =========================================================================
     # Step 6: Multi-Epoch Evolutionary Lineage & Mass Assembly over MCP
@@ -220,9 +221,10 @@ def main() -> None:
         "params": {"name": "specsynth_get_evolution_track", "arguments": {"galaxy_id": "TNG-DISC-01"}},
     })
     evol_data = json.loads(evol_resp["result"]["content"][0]["text"])
-    if "main_branch" not in evol_data or len(evol_data["main_branch"]) < 5:
+    evol_payload = evol_data["payload"]
+    if "main_branch" not in evol_payload or len(evol_payload["main_branch"]) < 5:
         fail_item("Evolutionary track data invalid or main branch incomplete")
-    pass_item(f"Progenitor track retrieved over MCP: {len(evol_data['main_branch'])} snapshots from z = {evol_data['main_branch'][0]['redshift']} to {evol_data['main_branch'][-1]['redshift']}")
+    pass_item(f"Progenitor track retrieved over MCP: {len(evol_payload['main_branch'])} snapshots from z = {evol_payload['main_branch'][0]['redshift']} to {evol_payload['main_branch'][-1]['redshift']}")
 
     # =========================================================================
     # Step 7: Local HTTP Bridge REST API Endpoints & Loopback Security Isolation

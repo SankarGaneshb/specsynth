@@ -2,17 +2,17 @@
   "milestone": "P5",
   "issue": "#32",
   "title": "End-to-End Data-Mode Provenance & Claim Reconciliation",
-  "timestamp_utc": "2026-12-02T13:13:10.843875+00:00",
+  "timestamp_utc": "2026-12-03T10:37:43.630743+00:00",
   "checks": {
     "datamode_enumeration": {
       "status": "PASS",
       "modes": [
         "observational",
+        "unknown_unverified",
         "cached_reference",
-        "analytical_mock",
         "simulation_derived",
         "illustrative_demo",
-        "unknown_unverified"
+        "analytical_mock"
       ],
       "live_computation_rejected": true
     },
@@ -37,7 +37,7 @@
     "frozen_baseline_conformance": {
       "status": "PASS",
       "baseline_sha": "8e36648d7bad",
-      "head_sha": "eee0f15e88ec",
+      "head_sha": "0e78bee74ca5",
       "modified_core_files": 22,
       "unauthorized_core_files": 0
     },
@@ -51,9 +51,9 @@
     }
   },
   "status": "PASS",
-  "tested_implementation_commit": "eee0f15e88ecc0f2842c8852878a27504535bb24",
+  "tested_implementation_commit": "0e78bee74ca53bc08311577a30325baba2d88b35",
   "evidence_lineage": {
-    "tested_implementation_commit": "eee0f15e88ecc0f2842c8852878a27504535bb24",
+    "tested_implementation_commit": "0e78bee74ca53bc08311577a30325baba2d88b35",
     "lineage_note": "tested_implementation_commit identifies the exact implementation commit audited. A follow-up chore(evidence) commit recording this JSON has that commit as its git parent."
   }
 }

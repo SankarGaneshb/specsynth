@@ -31,6 +31,7 @@ from enum import Enum
 import hashlib
 import hmac
 import json
+import math
 import os
 import secrets
 import sys
@@ -58,8 +59,81 @@ ALLOWED_APPROVAL_AUTH_MECHANISMS: frozenset[str] = frozenset({
 })
 
 
+def _jcs_number_str(value: float) -> str:
+    """Serialize float identically to ECMAScript Number.prototype.toString() / RFC 8785 JCS."""
+    if not math.isfinite(value):
+        raise ValueError("ScientificResultContract canonical JSON disallows NaN or Infinity")
+    if value == 0.0:
+        return "0"
+    if value.is_integer() and abs(value) < 1e21:
+        return str(int(value))
+
+    sign = "-" if value < 0 else ""
+    raw = repr(abs(value))
+    if "e" not in raw and "E" not in raw:
+        return sign + raw
+
+    mantissa, exp_str = raw.lower().split("e", 1)
+    exp = int(exp_str)
+    digits = mantissa.replace(".", "")
+    dot_pos = mantissa.index(".") if "." in mantissa else len(mantissa)
+    dec_pos = dot_pos + exp  # digits represents integer * 10^(dec_pos - len(digits))
+
+    if -6 < dec_pos <= 0:
+        return sign + "0." + ("0" * (-dec_pos)) + digits
+    if 0 < dec_pos < len(digits):
+        return sign + digits[:dec_pos] + "." + digits[dec_pos:]
+    if dec_pos >= len(digits) and dec_pos <= 21:
+        return sign + digits + ("0" * (dec_pos - len(digits)))
+
+    mant_fmt = digits[0] if len(digits) == 1 else f"{digits[0]}.{digits[1:]}"
+    exp_sign = "+" if exp >= 0 else "-"
+    return f"{sign}{mant_fmt}e{exp_sign}{abs(exp)}"
+
+
+def _jcs_normalize(value: Any) -> Any:
+    """Recursively unfreeze values and validate finiteness for JCS canonical serialization."""
+    unfrozen = _unfreeze_value(value)
+    if isinstance(unfrozen, bool):
+        return unfrozen
+    if isinstance(unfrozen, float):
+        if not math.isfinite(unfrozen):
+            raise ValueError("ScientificResultContract canonical JSON disallows NaN or Infinity")
+        if unfrozen == 0.0:
+            return 0
+        if unfrozen.is_integer() and abs(unfrozen) < 1e21:
+            return int(unfrozen)
+        return unfrozen
+    if isinstance(unfrozen, (list, tuple)):
+        return [_jcs_normalize(v) for v in unfrozen]
+    if isinstance(unfrozen, dict):
+        return {str(k): _jcs_normalize(v) for k, v in unfrozen.items()}
+    return unfrozen
+
+
+def _jcs_serialize(value: Any) -> str:
+    """RFC 8785 / ECMAScript-compatible canonical JSON serializer."""
+    v = _unfreeze_value(value)
+    if v is None:
+        return "null"
+    if isinstance(v, bool):
+        return "true" if v else "false"
+    if isinstance(v, int):
+        return str(v)
+    if isinstance(v, float):
+        return _jcs_number_str(v)
+    if isinstance(v, str):
+        return json.dumps(v, ensure_ascii=False)
+    if isinstance(v, (list, tuple)):
+        return "[" + ",".join(_jcs_serialize(item) for item in v) + "]"
+    if isinstance(v, dict):
+        items = sorted(v.items(), key=lambda kv: str(kv[0]))
+        return "{" + ",".join(f"{json.dumps(str(k), ensure_ascii=False)}:{_jcs_serialize(val)}" for k, val in items) + "}"
+    return json.dumps(str(v), ensure_ascii=False)
+
+
 def _canonical_json(obj: Any) -> str:
-    return json.dumps(_unfreeze_value(obj), sort_keys=True, separators=(",", ":"), allow_nan=False)
+    return _jcs_serialize(obj)
 
 
 def _build_approval_authority():
@@ -654,13 +728,13 @@ class ReproducibilityRecord:
 
 def compute_canonical_payload_sha256(payload: Mapping[str, Any]) -> str:
     """Compute deterministic SHA-256 over canonical JSON serialization of result payload."""
-    canonical = json.dumps(_unfreeze_value(payload), sort_keys=True, separators=(",", ":"), allow_nan=False)
+    canonical = _canonical_json(payload)
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
 def compute_result_contract_sha256(contract_envelope: dict[str, Any]) -> str:
     """Compute deterministic SHA-256 over the full ScientificResultContract envelope (F-03)."""
-    canonical = json.dumps(contract_envelope, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    canonical = _canonical_json(contract_envelope)
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 

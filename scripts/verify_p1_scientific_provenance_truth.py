@@ -238,16 +238,16 @@ def run_audit() -> Dict[str, Any]:
         ac3_details["dust_execution_mode"] = res_dust.get("execution_provenance", {}).get("execution_mode")
 
         # Physical invariant: dust attenuation must reduce flux (F_dust <= F_baseline)
-        f_base = res_baseline.get("fluxes_cgs", {}).get("jwst_f090w", 0)
-        f_dust = res_dust.get("fluxes_cgs", {}).get("jwst_f090w", 0)
+        f_base = res_baseline.get("payload", {}).get("fluxes_cgs", {}).get("jwst_f090w", 0)
+        f_dust = res_dust.get("payload", {}).get("fluxes_cgs", {}).get("jwst_f090w", 0)
         dust_attenuates = 0 < f_dust <= f_base
         ac3_details["f_base_jwst_f090w"] = f_base
         ac3_details["f_dust_jwst_f090w"] = f_dust
         ac3_details["dust_attenuates"] = dust_attenuates
 
         is_live_backend = res_dust.get("execution_provenance", {}).get("execution_mode") == "live_backend"
-        is_override = res_dust.get("execution_provenance", {}).get("is_dynamic_override") is True
-        has_photometry = len(res_dust.get("photometry", {})) >= 6
+        is_override = res_dust.get("methods_config", {}).get("is_dynamic_override") is True
+        has_photometry = len(res_dust.get("payload", {}).get("photometry", {})) >= 6
 
         ac3_passed = is_live_backend and is_override and has_photometry and dust_attenuates
     except Exception as exc:
@@ -270,10 +270,10 @@ def run_audit() -> Dict[str, Any]:
             "galaxy_id": "TNG-DISC-01",
         })
         ac4_details["execution_mode"] = baseline_res.get("execution_provenance", {}).get("execution_mode")
-        ac4_details["is_dynamic_override"] = baseline_res.get("execution_provenance", {}).get("is_dynamic_override")
+        ac4_details["is_dynamic_override"] = baseline_res.get("methods_config", {}).get("is_dynamic_override")
 
         is_cached = baseline_res.get("execution_provenance", {}).get("execution_mode") == "precomputed_cached"
-        not_override = baseline_res.get("execution_provenance", {}).get("is_dynamic_override") is False
+        not_override = baseline_res.get("methods_config", {}).get("is_dynamic_override") is False
         ac4_passed = is_cached and not_override
     except Exception as exc:
         ac4_details["error"] = str(exc)
@@ -313,19 +313,21 @@ def run_audit() -> Dict[str, Any]:
         trk_py = mcp._tool_get_evolution_track({"galaxy_id": "424601"})
 
         inspect_parity = (
-            inspect_py["data_mode"] == inspect_node["data_mode"] == "simulation_derived"
-            and inspect_py["source_provenance"]["verification_status"] == inspect_node["source_provenance"]["verification_status"] == "verified"
-            and inspect_py["source_provenance"]["checksum_sha256"] == inspect_node["source_provenance"]["checksum_sha256"] == "8f5853a5fb4b5af9eaf2e67e39e9ce8c7bb04018d61c37b58d609f4731860c31"
+            inspect_py["dimensions"]["3_data_classification"] == inspect_node["dimensions"]["3_data_classification"] == "simulation_derived"
+            and inspect_py["dimensions"]["2_source_verification"] == inspect_node["dimensions"]["2_source_verification"] == "verified"
+            and inspect_py["source_provenance"]["content_sha256"] == inspect_node["source_provenance"]["content_sha256"] == "8f5853a5fb4b5af9eaf2e67e39e9ce8c7bb04018d61c37b58d609f4731860c31"
+            and inspect_py["payload_sha256"] == inspect_node["payload_sha256"]
         )
         g3d_parity = (
-            g3d_py["data_mode"] == g3d_node["data_mode"] == "simulation_derived"
-            and g3d_py["source_provenance"]["verification_status"] == g3d_node["source_provenance"]["verification_status"] == "verified"
-            and g3d_py["source_provenance"]["verified_authentic"] == g3d_node["source_provenance"]["verified_authentic"] is True
+            g3d_py["dimensions"]["3_data_classification"] == g3d_node["dimensions"]["3_data_classification"] == "simulation_derived"
+            and g3d_py["dimensions"]["2_source_verification"] == g3d_node["dimensions"]["2_source_verification"] == "verified"
+            and g3d_py["source_provenance"]["is_verified"] == g3d_node["source_provenance"]["is_verified"] is True
+            and g3d_py["payload_sha256"] == g3d_node["payload_sha256"]
         )
         trk_parity = (
-            trk_py["data_mode"] == trk_node["data_mode"] == "simulation_derived"
-            and trk_py["source_provenance"]["verification_status"] == trk_node["source_provenance"]["verification_status"] == "verified"
-            and trk_py["source_provenance"]["subhalo_id"] == trk_node["source_provenance"]["subhalo_id"] == 424601
+            trk_py["dimensions"]["3_data_classification"] == trk_node["dimensions"]["3_data_classification"] == "simulation_derived"
+            and trk_py["dimensions"]["2_source_verification"] == trk_node["dimensions"]["2_source_verification"] == "verified"
+            and trk_py["source_provenance"]["source_id"] == trk_node["source_provenance"]["source_id"] == 424601
         )
 
         ac5_details["inspect_parity"] = inspect_parity

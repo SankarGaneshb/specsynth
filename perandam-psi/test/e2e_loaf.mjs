@@ -365,6 +365,12 @@ async function main() {
       }
     }
     if (!loaded) throw new Error('Page failed to reach document.readyState complete with brand text within 10s');
+    // Allow initial browser paint commit to emit FCP/LCP entries before any user input terminates the LCP window
+    for (let i = 0; i < 40; i++) {
+      const vitalsReady = await cdp.evaluate('Boolean(window.__webVitals && window.__webVitals.fcp !== null && window.__webVitals.lcp !== null)');
+      if (vitalsReady) break;
+      await sleep(50);
+    }
     const navDuration = Date.now() - tStartNav;
     console.log(`  ✓ Page rendered and ready in ${navDuration} ms`);
 
@@ -429,8 +435,21 @@ async function main() {
     }
     console.log(`  * Dataset Active     : ${datasetCheck.nGalaxies >= 500 ? '✓ PASS' : '✗ FAIL'} (${datasetCheck.currentDataset}, ${datasetCheck.nGalaxies} galaxies)`);
 
-    // D. Open Galaxy Inspector via Galaxy Jump Dropdown
+    // D. Establish trusted CDP pointer interaction on viewport before selecting galaxy (avoid clicking native <select> OS popup)
     console.log('  * Interacting: Selecting galaxy via Jump Dropdown...');
+    const canvasRect = await cdp.evaluate(`
+      (() => {
+        const c = document.querySelector('canvas');
+        if (!c) return null;
+        const r = c.getBoundingClientRect();
+        return { x: r.left + 40, y: r.top + 40, width: r.width };
+      })()
+    `);
+    if (canvasRect && canvasRect.width > 0) {
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: canvasRect.x, y: canvasRect.y, button: 'none', clickCount: 0 });
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: canvasRect.x, y: canvasRect.y, button: 'left', clickCount: 1 });
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: canvasRect.x, y: canvasRect.y, button: 'left', clickCount: 1 });
+    }
     const selectGalaxyRes = await cdp.evaluate(`
       (() => {
         const selects = Array.from(document.querySelectorAll('header select'));
@@ -513,22 +532,30 @@ async function main() {
     const stressDuration = Date.now() - t0Stress;
     console.log(`  ✓ Completed interactive forward-model parameter sweep in ${stressDuration} ms`);
 
-    // G. Test Proposal Generator Modal
+    // G. Test Proposal Generator Modal (using trusted CDP pointer input so LCP stays scoped to initial load per W3C spec)
     console.log('  * Interacting: Opening JWST Observing Feasibility Modal...');
-    const modalOpen = await cdp.evaluate(`
+    const modalBtnRect = await cdp.evaluate(`
       (() => {
         const buttons = Array.from(document.querySelectorAll('button'));
         const propBtn = buttons.find(b =>
           (b.innerText.includes('JWST Proposal') || b.innerText.includes('JWST Feasibility') || b.innerText.includes('Feasibility') || b.innerText.includes('Proposal')) &&
           b.getBoundingClientRect().width > 0
         ) || buttons.find(b => b.innerText.includes('JWST Proposal') || b.innerText.includes('JWST Feasibility'));
-        if (propBtn) {
-          propBtn.click();
-          return true;
-        }
-        return false;
+        if (!propBtn) return null;
+        propBtn.scrollIntoView({ block: 'center', inline: 'center' });
+        const rect = propBtn.getBoundingClientRect();
+        return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2, width: rect.width, height: rect.height };
       })()
     `);
+    let modalOpen = false;
+    if (modalBtnRect && modalBtnRect.width > 0) {
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: modalBtnRect.x, y: modalBtnRect.y, button: 'none', clickCount: 0 });
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: modalBtnRect.x, y: modalBtnRect.y, button: 'left', clickCount: 1 });
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: modalBtnRect.x, y: modalBtnRect.y, button: 'left', clickCount: 1 });
+      modalOpen = true;
+    } else {
+      throw new Error('JWST Feasibility button not visible for trusted CDP pointer click');
+    }
     await sleep(500);
 
     const modalCheck = await cdp.evaluate(`

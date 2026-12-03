@@ -83,7 +83,7 @@
 * **Dual-Runtime Parity (Python & Node.js)**:
   - Python server: `python -m specsynth.mcp.server`
   - Node.js server: `node perandam-psi/mcp_server.mjs`
-  - Exact schema, name, parameter, and output parity across all 10 canonical tools defined in `specsynth.contracts.mcp`.
+  - Schema, parameter, and canonical `ScientificResultContract` parity across the 7 core astronomy/inspection/discovery tools shared by Python and Node.js `perandam-psi/mcp_server.mjs` (while Python `specsynth.mcp.server` additionally exposes catalog audit, remediation, and system-info tools for a total of 10 canonical tools in `specsynth.contracts.mcp`).
   - Verified by automated cross-language parity suite in `tests/test_mcp_parity.py`.
 * **Data-Mode & Provenance Parity**:
   - `specsynth_inspect_galaxy`, `specsynth_get_3d_galaxy`, and `specsynth_get_evolution_track` return matching `data_mode` and structured `provenance` manifests across both runtimes.

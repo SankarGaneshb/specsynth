@@ -29,6 +29,7 @@ export const SkyCanvas: React.FC<SkyCanvasProps> = ({
   isActive = true,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const baseLayerRef = useRef<HTMLCanvasElement | null>(null);
 
   // Viewport transform state
   const [zoom, setZoom] = useState<number>(1.0);
@@ -147,201 +148,235 @@ export const SkyCanvas: React.FC<SkyCanvasProps> = ({
     [colorMode]
   );
 
-  // Main Render Loop
+  // Static Field Base Layer Render (cached offscreen so hover/selection & reticles composite in < 1ms)
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
+    const width = canvas.width || canvas.parentElement?.clientWidth || window.innerWidth;
+    const height = canvas.height || canvas.parentElement?.clientHeight || window.innerHeight;
+    if (!baseLayerRef.current) {
+      baseLayerRef.current = document.createElement('canvas');
+    }
+    const baseCanvas = baseLayerRef.current;
+    if (baseCanvas.width !== width || baseCanvas.height !== height) {
+      baseCanvas.width = width;
+      baseCanvas.height = height;
+    }
+    const ctx = baseCanvas.getContext('2d');
+    if (!ctx) return;
+
+    // 1. Deep Space Background
+    ctx.fillStyle = '#03050c';
+    ctx.fillRect(0, 0, width, height);
+
+    const bgGrad = ctx.createRadialGradient(
+      width / 2 + offset.x,
+      height / 2 + offset.y,
+      10,
+      width / 2 + offset.x,
+      height / 2 + offset.y,
+      Math.max(width, height) * 0.8
+    );
+    bgGrad.addColorStop(0, 'rgba(13, 19, 43, 0.35)');
+    bgGrad.addColorStop(0.5, 'rgba(7, 10, 24, 0.8)');
+    bgGrad.addColorStop(1, '#03050c');
+    ctx.fillStyle = bgGrad;
+    ctx.fillRect(0, 0, width, height);
+
+    // 2. Draw Astrometric Grid & Axes
+    ctx.strokeStyle = 'rgba(99, 102, 241, 0.12)';
+    ctx.lineWidth = 1;
+    ctx.setLineDash([4, 4]);
+
+    const nGrid = 6;
+    for (let i = -nGrid; i <= nGrid; i++) {
+      const gridDec = centerDec + (i * fieldRadius) / 2;
+      const p1 = projectCoordinates(centerRa - fieldRadius, gridDec, width, height, zoom, offset);
+      const p2 = projectCoordinates(centerRa + fieldRadius, gridDec, width, height, zoom, offset);
+      ctx.beginPath();
+      ctx.moveTo(p1.x, p1.y);
+      ctx.lineTo(p2.x, p2.y);
+      ctx.stroke();
+
+      const gridRa = centerRa + (i * fieldRadius) / 2;
+      const p3 = projectCoordinates(gridRa, centerDec - fieldRadius, width, height, zoom, offset);
+      const p4 = projectCoordinates(gridRa, centerDec + fieldRadius, width, height, zoom, offset);
+      ctx.beginPath();
+      ctx.moveTo(p3.x, p3.y);
+      ctx.lineTo(p4.x, p4.y);
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
+
+    // 3. Render Galaxies (fast concentric glow arcs avoid allocating hundreds of RadialGradient shaders per frame)
+    for (const g of galaxies) {
+      const { x, y } = projectCoordinates(g.ra, g.dec, width, height, zoom, offset);
+
+      // Sanity & Viewport culling
+      if (isNaN(x) || isNaN(y) || x < -20 || x > width + 20 || y < -20 || y > height + 20) continue;
+
+      const isDiscovery = Boolean(g.discovery_profile || (g.rarity_score && g.rarity_score >= rarityThreshold));
+      const alphaFactor = discoveryMode ? (isDiscovery ? 1.0 : 0.15) : 1.0;
+
+      const mstar = typeof g.log_mstar === 'number' && !isNaN(g.log_mstar) ? g.log_mstar : 9.5;
+      const baseRadius = Math.max(1.8, Math.min(8.5, (mstar - 6.5) * 1.6));
+      const currentRadius = Math.max(1.5, baseRadius * Math.pow(Math.max(0.1, zoom), 0.35));
+      const rgb = getGalaxyRgb(g);
+
+      // Discovery Auroral Beacon Halo
+      if (discoveryMode && isDiscovery) {
+        ctx.save();
+        const auroralRadius = Math.max(3.0, currentRadius * 4.5);
+        ctx.fillStyle = 'rgba(192, 132, 252, 0.22)';
+        ctx.beginPath();
+        ctx.arc(x, y, auroralRadius, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = 'rgba(6, 182, 212, 0.35)';
+        ctx.beginPath();
+        ctx.arc(x, y, auroralRadius * 0.55, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Pulsing Beacon Ring
+        ctx.strokeStyle = '#c084fc';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(x, y, currentRadius * 3.5 + 3, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // Discovery Tag
+        if (zoom >= 0.8) {
+          ctx.fillStyle = '#e9d5ff';
+          ctx.font = 'bold 9px monospace';
+          const tag = g.discovery_profile?.class_title.split('(')[0].trim() || `${g.rarity_score?.toFixed(1)}σ Outlier`;
+          ctx.fillText(tag, x + currentRadius * 3.5 + 6, y + 3);
+        }
+        ctx.restore();
+      }
+
+      // Outer & inner glow halos
+      const haloRadius = Math.max(2.0, currentRadius * 3.5);
+      ctx.fillStyle = `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, ${(0.22 * alphaFactor).toFixed(3)})`;
+      ctx.beginPath();
+      ctx.arc(x, y, haloRadius, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, ${(0.55 * alphaFactor).toFixed(3)})`;
+      ctx.beginPath();
+      ctx.arc(x, y, haloRadius * 0.48, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Core dot
+      ctx.fillStyle = discoveryMode && !isDiscovery ? 'rgba(255, 255, 255, 0.3)' : '#ffffff';
+      ctx.beginPath();
+      ctx.arc(x, y, currentRadius * 0.75, 0, Math.PI * 2);
+      ctx.fill();
+
+      // QC Anomaly Warning Ring
+      if (g.sentry_status === 'ANOMALY') {
+        ctx.save();
+        ctx.strokeStyle = '#f43f5e';
+        ctx.lineWidth = 1.8;
+        ctx.setLineDash([4, 3]);
+        ctx.beginPath();
+        ctx.arc(x, y, currentRadius * 3.5 + 4, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    // 4. Astrometric Scale Bar (bottom left)
+    const scaleBarArcmin = 1.0;
+    const scaleBarDeg = scaleBarArcmin / 60.0;
+    const baseScale = Math.min(width, height) / (2.2 * fieldRadius);
+    const scaleBarPx = scaleBarDeg * baseScale * zoom;
+
+    if (scaleBarPx > 25 && scaleBarPx < width / 3) {
+      const barX = 24;
+      const barY = height - 24;
+      ctx.strokeStyle = '#94a3b8';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(barX, barY);
+      ctx.lineTo(barX + scaleBarPx, barY);
+      ctx.stroke();
+
+      ctx.fillStyle = '#cbd5e1';
+      ctx.font = '11px monospace';
+      ctx.fillText(`1.0' (${scaleBarArcmin * 60}")`, barX, barY - 6);
+    }
+  }, [
+    galaxies,
+    zoom,
+    offset,
+    centerRa,
+    centerDec,
+    fieldRadius,
+    projectCoordinates,
+    getGalaxyRgb,
+    canvasSize,
+    discoveryMode,
+    rarityThreshold,
+  ]);
+
+  // Lightweight Composite & Reticle Overlay Render (< 1ms on selection/hover)
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    const baseCanvas = baseLayerRef.current;
+    if (!canvas || !baseCanvas) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    let animId: number;
+    const width = canvas.width || canvas.parentElement?.clientWidth || window.innerWidth;
+    const height = canvas.height || canvas.parentElement?.clientHeight || window.innerHeight;
+    ctx.drawImage(baseCanvas, 0, 0);
 
-    const render = () => {
-      const width = canvas.width || canvas.parentElement?.clientWidth || window.innerWidth;
-      const height = canvas.height || canvas.parentElement?.clientHeight || window.innerHeight;
+    const drawReticle = (g: Galaxy, isSelected: boolean) => {
+      const { x, y } = projectCoordinates(g.ra, g.dec, width, height, zoom, offset);
+      if (isNaN(x) || isNaN(y) || x < -40 || x > width + 40 || y < -40 || y > height + 40) return;
 
-      // 1. Deep Space Background
-      ctx.fillStyle = '#03050c';
-      ctx.fillRect(0, 0, width, height);
+      const mstar = typeof g.log_mstar === 'number' && !isNaN(g.log_mstar) ? g.log_mstar : 9.5;
+      const baseRadius = Math.max(1.8, Math.min(8.5, (mstar - 6.5) * 1.6));
+      const currentRadius = Math.max(1.5, baseRadius * Math.pow(Math.max(0.1, zoom), 0.35));
 
-      // Subtle background nebula/cosmic gradient
-      const bgGrad = ctx.createRadialGradient(
-        width / 2 + offset.x,
-        height / 2 + offset.y,
-        10,
-        width / 2 + offset.x,
-        height / 2 + offset.y,
-        Math.max(width, height) * 0.8
-      );
-      bgGrad.addColorStop(0, 'rgba(13, 19, 43, 0.35)');
-      bgGrad.addColorStop(0.5, 'rgba(7, 10, 24, 0.8)');
-      bgGrad.addColorStop(1, '#03050c');
-      ctx.fillStyle = bgGrad;
-      ctx.fillRect(0, 0, width, height);
-
-      // 2. Draw Astrometric Grid & Axes
-      ctx.strokeStyle = 'rgba(99, 102, 241, 0.12)';
-      ctx.lineWidth = 1;
-      ctx.setLineDash([4, 4]);
-
-      const nGrid = 6;
-      for (let i = -nGrid; i <= nGrid; i++) {
-        const gridDec = centerDec + (i * fieldRadius) / 2;
-        const p1 = projectCoordinates(centerRa - fieldRadius, gridDec, width, height, zoom, offset);
-        const p2 = projectCoordinates(centerRa + fieldRadius, gridDec, width, height, zoom, offset);
-        ctx.beginPath();
-        ctx.moveTo(p1.x, p1.y);
-        ctx.lineTo(p2.x, p2.y);
-        ctx.stroke();
-
-        const gridRa = centerRa + (i * fieldRadius) / 2;
-        const p3 = projectCoordinates(gridRa, centerDec - fieldRadius, width, height, zoom, offset);
-        const p4 = projectCoordinates(gridRa, centerDec + fieldRadius, width, height, zoom, offset);
-        ctx.beginPath();
-        ctx.moveTo(p3.x, p3.y);
-        ctx.lineTo(p4.x, p4.y);
-        ctx.stroke();
-      }
-      ctx.setLineDash([]);
-
-      // 3. Render Galaxies
-      for (const g of galaxies) {
-        const { x, y } = projectCoordinates(g.ra, g.dec, width, height, zoom, offset);
-
-        // Sanity & Viewport culling
-        if (isNaN(x) || isNaN(y) || x < -20 || x > width + 20 || y < -20 || y > height + 20) continue;
-
-        // Radius based on stellar mass and zoom
-        const isSelected = selectedGalaxy?.id === g.id;
-        const isHovered = hoveredGalaxy?.id === g.id;
-        const isDiscovery = Boolean(g.discovery_profile || (g.rarity_score && g.rarity_score >= rarityThreshold));
-        const alphaFactor = discoveryMode ? (isDiscovery ? 1.0 : 0.15) : 1.0;
-
-        const mstar = typeof g.log_mstar === 'number' && !isNaN(g.log_mstar) ? g.log_mstar : 9.5;
-        const baseRadius = Math.max(1.8, Math.min(8.5, (mstar - 6.5) * 1.6));
-        const currentRadius = Math.max(1.5, baseRadius * Math.pow(Math.max(0.1, zoom), 0.35));
-        const rgb = getGalaxyRgb(g);
-
-        // Discovery Auroral Beacon Halo
-        if (discoveryMode && isDiscovery) {
-          ctx.save();
-          const auroralRadius = Math.max(3.0, currentRadius * 4.5);
-          const aura = ctx.createRadialGradient(x, y, 0, x, y, auroralRadius);
-          aura.addColorStop(0, 'rgba(192, 132, 252, 0.85)'); // purple-400
-          aura.addColorStop(0.5, 'rgba(6, 182, 212, 0.4)'); // cyan-500
-          aura.addColorStop(1, 'rgba(0, 0, 0, 0)');
-          ctx.fillStyle = aura;
-          ctx.beginPath();
-          ctx.arc(x, y, auroralRadius, 0, Math.PI * 2);
-          ctx.fill();
-
-          // Pulsing Beacon Ring
-          ctx.strokeStyle = '#c084fc';
-          ctx.lineWidth = 1.6;
-          ctx.beginPath();
-          ctx.arc(x, y, currentRadius * 3.5 + 3, 0, Math.PI * 2);
-          ctx.stroke();
-
-          // Discovery Tag
-          if (zoom >= 0.8) {
-            ctx.fillStyle = '#e9d5ff';
-            ctx.font = 'bold 9px monospace';
-            const tag = g.discovery_profile?.class_title.split('(')[0].trim() || `${g.rarity_score?.toFixed(1)}σ Outlier`;
-            ctx.fillText(tag, x + currentRadius * 3.5 + 6, y + 3);
-          }
-          ctx.restore();
-        }
-
-        // Glow halo
-        const haloRadius = Math.max(2.0, currentRadius * 3.5);
-        const haloGrad = ctx.createRadialGradient(x, y, 0, x, y, haloRadius);
-        haloGrad.addColorStop(0, `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, ${0.9 * alphaFactor})`);
-        haloGrad.addColorStop(0.4, `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, ${0.35 * alphaFactor})`);
-        haloGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
-
-        ctx.fillStyle = haloGrad;
-        ctx.beginPath();
-        ctx.arc(x, y, haloRadius, 0, Math.PI * 2);
-        ctx.fill();
-
-        // Core dot
-        ctx.fillStyle = discoveryMode && !isDiscovery ? `rgba(255, 255, 255, 0.3)` : '#ffffff';
-        ctx.beginPath();
-        ctx.arc(x, y, currentRadius * 0.75, 0, Math.PI * 2);
-        ctx.fill();
-
-        // QC Anomaly Warning Ring
-        if (g.sentry_status === 'ANOMALY') {
-          ctx.save();
-          ctx.strokeStyle = '#f43f5e';
-          ctx.lineWidth = 1.8;
-          ctx.setLineDash([4, 3]);
-          ctx.beginPath();
-          ctx.arc(x, y, currentRadius * 3.5 + 4, 0, Math.PI * 2);
-          ctx.stroke();
-          ctx.restore();
-        }
-
-        // Selected Galaxy Reticle
-        if (isSelected) {
-          let reticleColor = '#f59e0b';
-          if (g.sentry_status === 'ANOMALY') reticleColor = '#f43f5e';
-          else if (g.discovery_profile) reticleColor = '#c084fc'; // purple for discovery
-          ctx.strokeStyle = reticleColor;
-          ctx.lineWidth = 2;
-          ctx.beginPath();
-          ctx.arc(x, y, currentRadius * 4 + 4, 0, Math.PI * 2);
-          ctx.stroke();
-
-          // Crosshairs
-          const rSize = currentRadius * 4 + 10;
-          ctx.beginPath();
-          ctx.moveTo(x - rSize, y);
-          ctx.lineTo(x - currentRadius * 4 - 4, y);
-          ctx.moveTo(x + currentRadius * 4 + 4, y);
-          ctx.lineTo(x + rSize, y);
-          ctx.moveTo(x, y - rSize);
-          ctx.lineTo(x, y - currentRadius * 4 - 4);
-          ctx.moveTo(x, y + currentRadius * 4 + 4);
-          ctx.lineTo(x, y + rSize);
-          ctx.stroke();
-        }
-
-        // Hover Reticle
-        if (isHovered && !isSelected) {
-          ctx.strokeStyle = '#06b6d4';
-          ctx.lineWidth = 1.5;
-          ctx.setLineDash([3, 3]);
-          ctx.beginPath();
-          ctx.arc(x, y, currentRadius * 3 + 4, 0, Math.PI * 2);
-          ctx.stroke();
-          ctx.setLineDash([]);
-        }
-      }
-
-      // 4. Astrometric Scale Bar (bottom left)
-      const scaleBarArcmin = 1.0;
-      const scaleBarDeg = scaleBarArcmin / 60.0;
-      const baseScale = Math.min(width, height) / (2.2 * fieldRadius);
-      const scaleBarPx = scaleBarDeg * baseScale * zoom;
-
-      if (scaleBarPx > 25 && scaleBarPx < width / 3) {
-        const barX = 24;
-        const barY = height - 24;
-        ctx.strokeStyle = '#94a3b8';
+      if (isSelected) {
+        let reticleColor = '#f59e0b';
+        if (g.sentry_status === 'ANOMALY') reticleColor = '#f43f5e';
+        else if (g.discovery_profile) reticleColor = '#c084fc';
+        ctx.strokeStyle = reticleColor;
         ctx.lineWidth = 2;
         ctx.beginPath();
-        ctx.moveTo(barX, barY);
-        ctx.lineTo(barX + scaleBarPx, barY);
+        ctx.arc(x, y, currentRadius * 4 + 4, 0, Math.PI * 2);
         ctx.stroke();
 
-        ctx.fillStyle = '#cbd5e1';
-        ctx.font = '11px monospace';
-        ctx.fillText(`1.0' (${scaleBarArcmin * 60}")`, barX, barY - 6);
+        const rSize = currentRadius * 4 + 10;
+        ctx.beginPath();
+        ctx.moveTo(x - rSize, y);
+        ctx.lineTo(x - currentRadius * 4 - 4, y);
+        ctx.moveTo(x + currentRadius * 4 + 4, y);
+        ctx.lineTo(x + rSize, y);
+        ctx.moveTo(x, y - rSize);
+        ctx.lineTo(x, y - currentRadius * 4 - 4);
+        ctx.moveTo(x, y + currentRadius * 4 + 4);
+        ctx.lineTo(x, y + rSize);
+        ctx.stroke();
+      } else {
+        ctx.strokeStyle = '#06b6d4';
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([3, 3]);
+        ctx.beginPath();
+        ctx.arc(x, y, currentRadius * 3 + 4, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
       }
     };
 
-    render();
+    if (hoveredGalaxy && hoveredGalaxy.id !== selectedGalaxy?.id) {
+      drawReticle(hoveredGalaxy, false);
+    }
+    if (selectedGalaxy) {
+      drawReticle(selectedGalaxy, true);
+    }
   }, [
     galaxies,
     selectedGalaxy,

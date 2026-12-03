@@ -36,37 +36,57 @@ test('Node MCP: Unmanifested / Mock Galaxy Does Not Claim Verified Simulation (U
   const res = inspectTool.handler({ dataset: 'goods_s_mock', galaxy_index: 0 });
   assert.equal(Boolean(res.error), false, 'Inspect must succeed for goods_s_mock index 0');
 
-  // Must NOT claim simulation_derived or verified_authentic
-  assert.equal(res.source_provenance.verified_authentic, false, 'Mock galaxy must NOT claim verified_authentic: true');
-  assert.notEqual(res.source_provenance.verification_status, 'verified', 'Mock galaxy must NOT have verification_status: verified');
-  assert.equal(res.source_provenance.verification_status, 'declared', 'Mock galaxy must have verification_status: declared');
-  assert.equal(res.data_mode, 'cached_reference');
+  // Must NOT claim simulation_derived or is_verified
+  assert.equal(res.source_provenance.is_verified, false, 'Mock galaxy must NOT claim is_verified: true');
+  assert.notEqual(res.dimensions['2_source_verification'], 'verified', 'Mock galaxy must NOT have verification_status: verified');
+  assert.equal(res.dimensions['2_source_verification'], 'declared', 'Mock galaxy must have verification_status: declared');
+  assert.equal(res.dimensions['3_data_classification'], 'cached_reference');
+  assert.ok(typeof res.payload_sha256 === 'string' && res.payload_sha256.length === 64);
+  assert.ok(typeof res.result_contract_sha256 === 'string' && res.result_contract_sha256.length === 64);
 });
 
 test('Node MCP: 3D Galaxy Does Not Infer Simulation From 3D Model Alone (Unconditional)', async () => {
   const get3DTool = CANONICAL_MCP_TOOLS.specsynth_get_3d_galaxy;
   assert.ok(get3DTool, 'specsynth_get_3d_galaxy must exist');
 
-  // Request a synthetic procedural model from GOODS-S
-  const res = get3DTool.handler({ galaxy_id: 'goods_s_508_0' });
-  assert.equal(Boolean(res.error), false, '3D tool must succeed for goods_s_508_0');
-  assert.equal(res.source_provenance.verified_authentic, false, 'Procedural 3D model must not claim verified_authentic');
-  assert.notEqual(res.source_provenance.data_mode, 'simulation_derived', 'Procedural 3D model must not claim simulation_derived');
-  assert.equal(res.data_mode, 'analytical_mock', 'Procedural model must be analytical_mock');
-  assert.equal(res.source_provenance.verification_status, 'declared');
+  // 1. Declared procedural catalog galaxy (TNG-0059)
+  const resCatalog = get3DTool.handler({ galaxy_id: 'TNG-0059' });
+  assert.equal(Boolean(resCatalog.error), false, '3D tool must succeed for TNG-0059');
+  assert.equal(resCatalog.source_provenance.is_verified, false, 'Procedural 3D model must not claim is_verified');
+  assert.notEqual(resCatalog.dimensions['3_data_classification'], 'simulation_derived', 'Procedural 3D model must not claim simulation_derived');
+  assert.equal(resCatalog.dimensions['3_data_classification'], 'analytical_mock', 'Procedural model must be analytical_mock');
+  assert.equal(resCatalog.dimensions['2_source_verification'], 'declared');
+
+  // 2. Unregistered procedural HDF5 manifest (mock_procedural_specimen)
+  const resManifest = get3DTool.handler({ galaxy_id: 'mock_procedural_specimen' });
+  assert.equal(Boolean(resManifest.error), false, '3D tool must load procedural specimen');
+  assert.equal(resManifest.dimensions['3_data_classification'], 'analytical_mock');
+  assert.equal(resManifest.dimensions['2_source_verification'], 'invalid');
+  assert.equal(resManifest.source_provenance.is_verified, false);
+
+  // 3. Unknown galaxy_id (and legacy unmanifested goods_s_508_0) MUST fail closed instead of synthesizing PROCEDURAL_FALLBACK
+  const missingRes = get3DTool.handler({ galaxy_id: 'goods_s_508_0' });
+  assert.ok(missingRes.error, 'Unmanifested 3D galaxy_id must fail closed with explicit error');
 });
 
-test('Node MCP: Authentic TNG-100 Snapshot Cutout Yields Operatively Verified Provenance (Unconditional)', async () => {
+test('Node MCP: Authentic TNG-100 Snapshot Cutout Yields Operatively Verified Provenance Without Fabricated Photometry', async () => {
   const inspectTool = CANONICAL_MCP_TOOLS.specsynth_inspect_galaxy;
   const res = inspectTool.handler({ dataset: 'tng_100', galaxy_id: 'tng_424601' });
 
   assert.equal(Boolean(res.error), false, 'tng_424601 inspection must succeed without error');
-  assert.equal(res.source_provenance.verified_authentic, true, 'Authentic TNG cutout must be verified_authentic: true');
-  assert.equal(res.source_provenance.verification_status, 'verified', 'Must have verification_status: verified');
-  assert.equal(res.source_provenance.simulation, 'IllustrisTNG-100-1');
-  assert.equal(res.source_provenance.subhalo_id, 424601);
-  assert.equal(res.source_provenance.checksum_sha256, '8f5853a5fb4b5af9eaf2e67e39e9ce8c7bb04018d61c37b58d609f4731860c31');
-  assert.equal(res.data_mode, 'simulation_derived');
+  assert.equal(res.source_provenance.is_verified, true, 'Authentic TNG cutout must be is_verified: true');
+  assert.equal(res.dimensions['2_source_verification'], 'verified', 'Must have verification_status: verified');
+  assert.equal(res.source_provenance.source_name, 'IllustrisTNG-100-1');
+  assert.equal(res.source_provenance.source_id, 424601);
+  assert.equal(res.source_provenance.content_sha256, '8f5853a5fb4b5af9eaf2e67e39e9ce8c7bb04018d61c37b58d609f4731860c31');
+  assert.equal(res.dimensions['3_data_classification'], 'simulation_derived');
+  assert.equal(res.payload.sed_available, false);
+  assert.equal(res.payload.physical_properties.sfr, null, 'Must not fabricate unmeasured sfr on 3D cutout');
+  assert.deepEqual(res.payload.photometry, {}, 'Must not fabricate unmeasured photometry on 3D cutout');
+
+  // Dynamic override on cutout lacking SED MUST fail closed
+  const dynErr = inspectTool.handler({ galaxy_id: 'tng_424601', redshift: 2.5 });
+  assert.ok(dynErr.error && dynErr.error.includes('rest-frame'), 'Dynamic override without SED must fail closed');
 });
 
 test('Node MCP: verifySimulationAsset Operatively Rejects Missing, Tampered, and Unmanifested Files', async () => {
@@ -176,19 +196,19 @@ test('Node MCP: Unmanifested Evolution Tracks Fail Closed to analytical_mock (No
   // Request bundled track TNG-DISC-01
   const res = trkTool.handler({ galaxy_id: 'TNG-DISC-01' });
   assert.equal(Boolean(res.error), false, 'TNG-DISC-01 track must load');
-  assert.equal(res.data_mode, 'analytical_mock', 'Bundled track must fail closed to analytical_mock');
+  assert.equal(res.dimensions['3_data_classification'], 'analytical_mock', 'Bundled track must fail closed to analytical_mock');
   assert.equal(res.source_provenance.data_mode, 'analytical_mock');
-  assert.equal(res.source_provenance.simulation, 'Synthetic Evolution Suite', 'Must NOT manufacture IllustrisTNG identity');
-  assert.equal(res.source_provenance.verification_status, 'declared');
-  assert.equal(res.source_provenance.verified_authentic, false);
+  assert.equal(res.source_provenance.source_name, 'Synthetic Evolution Suite', 'Must NOT manufacture IllustrisTNG identity');
+  assert.equal(res.dimensions['2_source_verification'], 'declared');
+  assert.equal(res.source_provenance.is_verified, false);
 
   // Request authentic SubLink tree for Subhalo 424601
   const resSublink = trkTool.handler({ galaxy_id: '424601' });
   assert.equal(Boolean(resSublink.error), false, '424601 SubLink track must load');
-  assert.equal(resSublink.data_mode, 'simulation_derived', 'Manifested SubLink tree is simulation_derived');
-  assert.equal(resSublink.source_provenance.verification_status, 'verified');
-  assert.equal(resSublink.source_provenance.verified_authentic, true);
-  assert.equal(resSublink.source_provenance.simulation, 'IllustrisTNG-100-1');
+  assert.equal(resSublink.dimensions['3_data_classification'], 'simulation_derived', 'Manifested SubLink tree is simulation_derived');
+  assert.equal(resSublink.dimensions['2_source_verification'], 'verified');
+  assert.equal(resSublink.source_provenance.is_verified, true);
+  assert.equal(resSublink.source_provenance.source_name, 'IllustrisTNG-100-1');
 });
 
 test('PerandamΨ GalaxyInspector: Expanded Fingerprint Binds Input Data Identity & Config Version', async () => {
@@ -351,10 +371,12 @@ test('PerandamΨ (#40/#41): buildProvenanceExportManifest Preserves 5 Dimensions
     },
   };
   const expVerified = buildProvenanceExportManifest(verifiedSimGalaxy);
-  assert.equal(expVerified.dimensions.data_classification, 'simulation_derived');
-  assert.equal(expVerified.dimensions.source_verification, 'verified');
-  assert.equal(expVerified.dimensions.scientific_validation, 'tested');
-  assert.equal(expVerified.source_provenance.verified_authentic, true);
+  assert.equal(expVerified.dimensions['3_data_classification'], 'simulation_derived');
+  assert.equal(expVerified.dimensions['2_source_verification'], 'verified');
+  assert.equal(expVerified.dimensions['5_scientific_validation'], 'tested');
+  assert.equal(expVerified.source_provenance.is_verified, true);
+  assert.ok(typeof expVerified.payload_sha256 === 'string' && expVerified.payload_sha256.length === 64);
+  assert.ok(typeof expVerified.result_contract_sha256 === 'string' && expVerified.result_contract_sha256.length === 64);
 
   // Unverified simulation_derived claim MUST fail closed to unknown_unverified in export
   const unverifiedClaimGalaxy: any = {
@@ -368,8 +390,8 @@ test('PerandamΨ (#40/#41): buildProvenanceExportManifest Preserves 5 Dimensions
     },
   };
   const expFailClosed = buildProvenanceExportManifest(unverifiedClaimGalaxy);
-  assert.equal(expFailClosed.dimensions.data_classification, 'unknown_unverified');
-  assert.equal(expFailClosed.source_provenance.verified_authentic, false);
+  assert.equal(expFailClosed.dimensions['3_data_classification'], 'unknown_unverified');
+  assert.equal(expFailClosed.source_provenance.is_verified, false);
 
   // Verified simulation_derived WITHOUT SHA-256 checksum MUST fail closed to unknown_unverified
   const missingShaSimGalaxy: any = {
@@ -389,9 +411,9 @@ test('PerandamΨ (#40/#41): buildProvenanceExportManifest Preserves 5 Dimensions
   const expMissingSha = buildProvenanceExportManifest(missingShaSimGalaxy);
   assert.equal(resolvedMissingSha.data_mode, 'unknown_unverified');
   assert.equal(resolvedMissingSha.verified_authentic, false);
-  assert.equal(expMissingSha.dimensions.data_classification, 'unknown_unverified');
-  assert.equal(expMissingSha.source_provenance.verified_authentic, false);
-  assert.equal(expMissingSha.source_provenance.dataset_name, 'tng_catalog');
+  assert.equal(expMissingSha.dimensions['3_data_classification'], 'unknown_unverified');
+  assert.equal(expMissingSha.source_provenance.is_verified, false);
+  assert.equal(expMissingSha.payload.dataset_name, 'tng_catalog');
 
   // Legacy live_computation MUST collapse to unknown_unverified in export
   const legacyGalaxy: any = {
@@ -400,5 +422,5 @@ test('PerandamΨ (#40/#41): buildProvenanceExportManifest Preserves 5 Dimensions
     data_mode: 'live_computation',
   };
   const expLegacy = buildProvenanceExportManifest(legacyGalaxy);
-  assert.equal(expLegacy.dimensions.data_classification, 'unknown_unverified');
+  assert.equal(expLegacy.dimensions['3_data_classification'], 'unknown_unverified');
 });

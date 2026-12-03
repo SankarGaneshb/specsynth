@@ -106,7 +106,7 @@ def verify_criterion_3_workflow_execution() -> dict[str, Any]:
 
             # Step 2: Inspect Galaxy
             gal_data = client.call_tool("specsynth_inspect_galaxy", {"galaxy_id": "tng100_subhalo_009873"})
-            assert gal_data.get("galaxy_id") == "tng100_subhalo_009873"
+            assert gal_data.get("payload", {}).get("galaxy_id") == "tng100_subhalo_009873"
 
             # Step 3: Cosmology Calculation
             cosmo = client.call_tool("specsynth_calculate_cosmology", {"redshift": 1.5, "h0": 67.74, "om0": 0.3089})
@@ -114,12 +114,12 @@ def verify_criterion_3_workflow_execution() -> dict[str, Any]:
 
             # Step 4: 3D Galaxy Particle Geometry
             g3d = client.call_tool("specsynth_get_3d_galaxy", {"galaxy_id": "tng100_subhalo_009873"})
-            assert "galaxy_id" in g3d
+            assert "galaxy_id" in g3d.get("payload", {})
 
             # Step 5: Cosmic Evolution Track
             evo = client.call_tool("specsynth_get_evolution_track", {"galaxy_id": "tng100_subhalo_424601"})
-            assert evo.get("galaxy_id") == "tng100_subhalo_424601"
-            assert evo.get("data_mode") == "simulation_derived"
+            assert evo.get("payload", {}).get("galaxy_id") == "tng100_subhalo_424601"
+            assert evo.get("dimensions", {}).get("3_data_classification") == "simulation_derived"
 
             details[f"{name}_workflow_steps_executed"] = 5
             details[f"{name}_galaxy_inspected"] = "tng100_subhalo_009873"

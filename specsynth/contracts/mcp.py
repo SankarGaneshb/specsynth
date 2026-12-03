@@ -32,7 +32,11 @@ CANONICAL_MCP_TOOLS: dict[str, MCPToolContract] = {
                 "instrument": {
                     "type": "string",
                     "description": "Optional filter to a specific instrument (e.g. 'jwst_nircam', 'roman_wfi', 'hst_wfc3').",
-                }
+                },
+                "dataset": {
+                    "type": "string",
+                    "description": "Optional dataset selector ('goods_s_mock' or 'tng_100').",
+                },
             },
         },
         output_schema={
@@ -59,15 +63,33 @@ CANONICAL_MCP_TOOLS: dict[str, MCPToolContract] = {
             "properties": {
                 "base": {
                     "type": "string",
-                    "description": "Path to simulation run directory or catalog root.",
-                    "default": "./run",
+                    "description": "Path to simulation run directory or Zarr catalog root.",
                 },
                 "galaxy_id": {
                     "type": "string",
-                    "description": "Unique string galaxy identifier or index.",
+                    "description": "Unique string galaxy identifier.",
+                },
+                "galaxy_index": {
+                    "type": "integer",
+                    "description": "Optional 0-based galaxy row index when inspecting a catalog by index.",
+                },
+                "galaxy_idx": {
+                    "type": "integer",
+                    "description": "Alias for galaxy_index.",
+                },
+                "dataset": {
+                    "type": "string",
+                    "description": "Dataset selector ('goods_s_mock' or 'tng_100').",
+                },
+                "redshift": {
+                    "type": "number",
+                    "description": "Optional redshift override for dynamic forward modeling.",
+                },
+                "dust_av": {
+                    "type": "number",
+                    "description": "Optional dust attenuation A_V override for dynamic forward modeling.",
                 },
             },
-            "required": ["galaxy_id"],
         },
         output_schema={
             "type": "object",

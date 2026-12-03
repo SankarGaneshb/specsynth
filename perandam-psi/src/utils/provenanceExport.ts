@@ -1,11 +1,13 @@
 import type {
   Galaxy,
-  DataMode,
-  ExecutionMode,
   SourceProvenance,
   ExecutionProvenance,
 } from '../types/galaxy.ts';
 import { normalizeDataMode } from '../types/galaxy.ts';
+import {
+  buildScientificResultContract,
+  type ScientificResultContractObject,
+} from './resultContract.mjs';
 
 export interface SourceIdentitySummary {
   canonical_family?: string | null;
@@ -22,45 +24,7 @@ export interface ResolvedSourceProvenance extends SourceProvenance {
   scientific_validation: string;
 }
 
-export interface ProvenanceExportManifest {
-  schema_version: string;
-  galaxy_id: string;
-  dimensions: {
-    source_identity: SourceIdentitySummary;
-    source_verification: string;
-    data_classification: DataMode;
-    execution_provenance: {
-      execution_mode: ExecutionMode;
-      executor: string;
-      backend_url: string | null;
-      latency_ms: number | null;
-      timestamp_utc: string | null;
-      is_dynamic_override: boolean;
-      parameters_applied: Record<string, unknown>;
-    } | null;
-    scientific_validation: string;
-  };
-  source_provenance: {
-    data_mode: DataMode;
-    simulation: string;
-    snapshot: number | string;
-    subhalo_id: number | string;
-    dataset_name: string;
-    checksum_sha256: string;
-    verification_status: string;
-    verified_authentic: boolean;
-  };
-  execution_provenance: Record<string, unknown>;
-  cosmology: Record<string, unknown> | string;
-  particle_accounting: {
-    star_particles: number | string;
-    gas_particles: number | string;
-    dark_matter_particles: number | string;
-    coordinate_frame: string;
-  };
-  sentry_status: string;
-  truth_in_labeling: string;
-}
+export type ProvenanceExportManifest = ScientificResultContractObject;
 
 /**
  * Single authoritative source-provenance resolver shared by GalaxyInspector,
@@ -80,32 +44,34 @@ export function resolveSourceProvenance(galaxy: Galaxy): ResolvedSourceProvenanc
   ) {
     rawMode = 'analytical_mock';
   }
-  const normalizedMode: DataMode = normalizeDataMode(rawMode);
+  const normalizedMode = normalizeDataMode(rawMode);
 
   const verificationStatus: string =
     gSrc?.verification_status || gProv?.verification_status || 'unknown';
   const checksumSha: string | null =
-    gSrc?.checksum_sha256 ||
     gSrc?.content_sha256 ||
+    gSrc?.checksum_sha256 ||
     gProv?.manifest_hash ||
     g3dProv?.sha256 ||
     gProv?.sha256 ||
     null;
   const hasChecksum = typeof checksumSha === 'string' && checksumSha.trim().length > 0;
   const verifiedAuthentic = Boolean(
-    gSrc?.verified_authentic === true && verificationStatus === 'verified' && hasChecksum
+    (gSrc?.is_verified === true || gSrc?.verified_authentic === true) &&
+      verificationStatus === 'verified' &&
+      hasChecksum
   );
 
-  const safeDataMode: DataMode =
+  const safeDataMode =
     normalizedMode === 'simulation_derived' && !verifiedAuthentic
       ? 'unknown_unverified'
       : normalizedMode;
 
   return {
     data_mode: safeDataMode,
-    simulation: gSrc?.simulation || galaxy.provenance?.simulation || gProv?.source_name || null,
+    simulation: gSrc?.simulation || gSrc?.source_name || galaxy.provenance?.simulation || gProv?.source_name || null,
     snapshot: gSrc?.snapshot ?? gProv?.snapshot ?? g3dProv?.snapshot ?? null,
-    subhalo_id: gSrc?.subhalo_id ?? galaxy.subhalo_id ?? gProv?.subhalo_id ?? null,
+    subhalo_id: gSrc?.subhalo_id ?? gSrc?.source_id ?? galaxy.subhalo_id ?? gProv?.subhalo_id ?? null,
     dataset_name:
       gSrc?.dataset_name ||
       galaxy.provenance_type ||
@@ -113,7 +79,7 @@ export function resolveSourceProvenance(galaxy: Galaxy): ResolvedSourceProvenanc
       gProv?.dataset ||
       null,
     checksum_sha256: checksumSha,
-    content_sha256: gSrc?.content_sha256 || null,
+    content_sha256: gSrc?.content_sha256 || checksumSha || null,
     expected_sha256: gSrc?.expected_sha256 || null,
     verification_status: verificationStatus as any,
     verified_authentic: verifiedAuthentic,
@@ -123,8 +89,9 @@ export function resolveSourceProvenance(galaxy: Galaxy): ResolvedSourceProvenanc
 }
 
 /**
- * Build an evidence-only 5-dimension provenance export manifest for a galaxy payload.
- * Uses resolveSourceProvenance() so UI displays and exported JSON share identical Rule 2 semantics.
+ * Build an evidence-only canonical ScientificResultContract export for a galaxy payload.
+ * Uses resolveSourceProvenance() + buildScientificResultContract() so UI displays,
+ * API/MCP contracts, and exported JSON share identical 5-dimension semantics & integrity digests.
  */
 export function buildProvenanceExportManifest(
   galaxy: Galaxy,
@@ -144,76 +111,87 @@ export function buildProvenanceExportManifest(
     galaxy.galaxy3d?.particles?.dark_matter?.coordinates_kpc?.length ??
     (g3d?.components?.dark_matter?.count as number | undefined);
 
-  return {
-    schema_version: '2.0.0',
-    galaxy_id: galaxy.id,
-    dimensions: {
-      source_identity: sourceProv.source_identity || {
-        canonical_family: sourceProv.simulation || 'Not Declared in Record',
-        snapshot: sourceProv.snapshot ?? null,
-        subhalo_id: sourceProv.subhalo_id ?? null,
-      },
-      source_verification: sourceProv.verification_status || 'unknown',
-      data_classification: sourceProv.data_mode,
-      execution_provenance: recordedExec
-        ? {
-            execution_mode: recordedExec.execution_mode,
-            executor: recordedExec.executor,
-            backend_url: recordedExec.backend_url ?? null,
-            latency_ms: recordedExec.latency_ms ?? null,
-            timestamp_utc: recordedExec.timestamp_utc || null,
-            is_dynamic_override: recordedExec.is_dynamic_override ?? false,
-            parameters_applied: recordedExec.parameters_applied || {},
-          }
-        : null,
-      scientific_validation: sourceProv.scientific_validation,
-    },
+  const coordinateFrame: string | null =
+    (g3d?.coordinate_frame as string | undefined) || null;
+
+  const cosmology = galaxy.provenance?.cosmology
+    ? {
+        H0: (galaxy.provenance.cosmology as any)?.h0 ?? (galaxy.provenance.cosmology as any)?.H0 ?? null,
+        Om0: (galaxy.provenance.cosmology as any)?.om0 ?? (galaxy.provenance.cosmology as any)?.Om0 ?? null,
+        Ol0: (galaxy.provenance.cosmology as any)?.ol0 ?? (galaxy.provenance.cosmology as any)?.Ol0 ?? null,
+      }
+    : null;
+
+  return buildScientificResultContract({
+    result_id: `export:${galaxy.id}`,
+    quantity_name: 'galaxy_scientific_record',
+    physical_units: 'M_sun; uJy; AB mag; erg s^-1 cm^-2 A^-1',
+    coordinate_frame: coordinateFrame,
+    cosmology,
     source_provenance: {
       data_mode: sourceProv.data_mode,
-      simulation: sourceProv.simulation || 'Not Declared in Record',
-      snapshot: sourceProv.snapshot ?? 'Not Declared in Record',
-      subhalo_id: sourceProv.subhalo_id || 'Not Declared in Record',
-      dataset_name: sourceProv.dataset_name || 'Not Declared in Record',
-      checksum_sha256: sourceProv.checksum_sha256 || 'Not Recorded',
+      source_name: sourceProv.simulation || 'Not Declared in Record',
+      source_id: sourceProv.subhalo_id ?? null,
+      snapshot: sourceProv.snapshot ?? null,
+      redshift: galaxy.redshift ?? null,
+      cosmology,
+      checksums: (galaxy.source_provenance as any)?.checksums ?? {},
       verification_status: sourceProv.verification_status || 'unknown',
-      verified_authentic: Boolean(sourceProv.verified_authentic),
+      content_sha256: sourceProv.content_sha256 || sourceProv.checksum_sha256 || null,
+      expected_sha256: sourceProv.expected_sha256 ?? null,
+      manifest_path: (galaxy.source_provenance as any)?.manifest_path ?? null,
+      asset_path: (galaxy.source_provenance as any)?.asset_path ?? null,
+      source_identity: sourceProv.source_identity || {
+        canonical_family: sourceProv.simulation || 'Not Declared in Record',
+        canonical_suite: null,
+        snapshot: sourceProv.snapshot ?? null,
+        subhalo_id: sourceProv.subhalo_id ?? null,
+        declared_identity: sourceProv.simulation || 'Not Declared in Record',
+        file_derived_identity: null,
+        identity_conflict: false,
+        conflict_details: null,
+        documentation_url: null,
+        citation: null,
+        release_notes_url: null,
+        troubleshooting_url: null,
+      },
+      scientific_validation: sourceProv.scientific_validation,
+      is_verified: sourceProv.verified_authentic,
+      verified_authentic: sourceProv.verified_authentic,
+      dataset_name: sourceProv.dataset_name ?? null,
     },
     execution_provenance: recordedExec
       ? {
           execution_mode: recordedExec.execution_mode,
-          executor: recordedExec.executor,
-          backend_url: recordedExec.backend_url ?? 'Not Recorded',
-          latency_ms: recordedExec.latency_ms ?? null,
-          timestamp_utc: recordedExec.timestamp_utc || 'Not Recorded',
-          is_dynamic_override: recordedExec.is_dynamic_override ?? false,
+          engine: (recordedExec as any).engine || recordedExec.executor,
+          engine_version: (recordedExec as any).engine_version || '1.0.0',
+          endpoint: (recordedExec as any).endpoint ?? recordedExec.backend_url ?? null,
+          request_id: recordedExec.request_id ?? null,
+          input_fingerprint: recordedExec.input_fingerprint ?? null,
           parameters_applied: recordedExec.parameters_applied || {},
+          latency_ms: recordedExec.latency_ms ?? null,
+          timestamp_utc: recordedExec.timestamp_utc || null,
         }
-      : {
-          execution_mode: 'Not Recorded',
-          executor: 'Not Recorded',
-          backend_url: 'Not Recorded',
-          latency_ms: null,
-          timestamp_utc: 'Not Recorded',
-          is_dynamic_override: false,
-          parameters_applied: {},
-        },
-    cosmology: galaxy.provenance?.cosmology
-      ? {
-          model: 'FlatLambdaCDM',
-          H0: (galaxy.provenance.cosmology as any)?.h0 ?? (galaxy.provenance.cosmology as any)?.H0,
-          Om0: (galaxy.provenance.cosmology as any)?.om0 ?? (galaxy.provenance.cosmology as any)?.Om0,
-          Ol0: (galaxy.provenance.cosmology as any)?.ol0 ?? (galaxy.provenance.cosmology as any)?.Ol0,
-          source: (galaxy.provenance as any)?.cosmology_source || 'Declared in Catalog Metadata',
-        }
-      : 'Not Declared in Record',
-    particle_accounting: {
-      star_particles: starCount ?? 'Not Declared in Record',
-      gas_particles: gasCount ?? 'Not Declared in Record',
-      dark_matter_particles: dmCount ?? 'Not Declared in Record',
-      coordinate_frame: 'physical_rest (kpc)',
+      : null,
+    methods_config: {
+      dataset_name: sourceProv.dataset_name ?? null,
+      is_dynamic_override: Boolean(recordedExec?.is_dynamic_override),
+      parameters_applied: recordedExec?.parameters_applied || {},
     },
-    sentry_status: galaxy.sentry_status || 'Not Recorded',
-    truth_in_labeling:
+    payload: {
+      galaxy_id: galaxy.id,
+      redshift: galaxy.redshift ?? null,
+      dataset_name: sourceProv.dataset_name ?? null,
+      particle_accounting: {
+        star_particles: starCount ?? null,
+        gas_particles: gasCount ?? null,
+        dark_matter_particles: dmCount ?? null,
+        coordinate_frame: coordinateFrame ?? 'Not Declared in Record',
+      },
+      sentry_status: galaxy.sentry_status ?? null,
+    },
+    scientific_validation: sourceProv.scientific_validation,
+    validation_notes:
       'Strict non-promotion invariant enforced: source identity, verification, data classification, execution provenance, and scientific validation are tracked independently.',
-  };
+  });
 }

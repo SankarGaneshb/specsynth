@@ -81,9 +81,10 @@ def main() -> None:
     assert "Standalone Mock Mode" in navbar_src, "Navbar must feature 'Standalone Mock Mode' label"
     pass_item("Navbar prominently displays 'SpecSynth Engine' and 'Standalone Mock Mode'")
 
-    assert "IllustrisTNG-100 Mock" in inspector_src, "Inspector must explicitly label simulation mock provenance"
+    assert "resolveSourceProvenance" in inspector_src, "Inspector must derive source identity via canonical resolveSourceProvenance"
+    assert "ANALYTICAL MOCK" in inspector_src and "SIMULATION-DERIVED" in inspector_src, "Inspector must render explicit canonical DataMode labels"
     assert "SpecSynth Engine" in inspector_src, "Inspector must display 'SpecSynth Engine' badge"
-    pass_item("GalaxyInspector explicitly badges 'IllustrisTNG-100 Mock' and 'SpecSynth Engine'")
+    pass_item("GalaxyInspector enforces canonical DataMode truth-in-labeling and 'SpecSynth Engine' provenance")
 
     assert "SYNTHETIC FORWARD MODEL" in sed_src, "SedPlot must feature SYNTHETIC FORWARD MODEL watermark"
     pass_item("SedPlot displays 'SYNTHETIC FORWARD MODEL' watermark")
@@ -122,14 +123,16 @@ def main() -> None:
         "redshift": 2.5,
         "dust_av": 0.8,
     })
-    assert inspect_resp.get("galaxy_id") == "TNG-0059", f"Unexpected galaxy: {inspect_resp}"
-    assert abs(inspect_resp.get("redshift", 0) - 2.5) < 1e-3, f"Dynamic redshift not applied: {inspect_resp}"
-    assert abs(inspect_resp.get("physical_properties", {}).get("av", 0) - 0.8) < 1e-3, f"Dynamic Av not applied: {inspect_resp}"
-    prov = inspect_resp.get("provenance", {})
-    assert "IllustrisTNG-100 Mock" in prov.get("source", ""), f"Unexpected source provenance: {prov}"
-    assert "SpecSynth" in prov.get("engine", ""), f"Unexpected engine provenance: {prov}"
-    pass_item(f"In-Flight parameter sweep verified: z={inspect_resp['redshift']}, Av={inspect_resp['physical_properties']['av']}")
-    pass_item(f"Provenance contract verified: source='{prov['source']}', engine='{prov['engine']}'")
+    inspect_payload = inspect_resp.get("payload", {})
+    assert inspect_payload.get("galaxy_id") == "TNG-0059", f"Unexpected galaxy: {inspect_resp}"
+    assert abs(inspect_payload.get("redshift", 0) - 2.5) < 1e-3, f"Dynamic redshift not applied: {inspect_resp}"
+    assert abs(inspect_payload.get("physical_properties", {}).get("av", 0) - 0.8) < 1e-3, f"Dynamic Av not applied: {inspect_resp}"
+    src_prov = inspect_resp.get("source_provenance", {})
+    exec_prov = inspect_resp.get("execution_provenance", {})
+    assert src_prov.get("source_name"), f"Missing source provenance: {src_prov}"
+    assert "SpecSynth" in exec_prov.get("engine", ""), f"Unexpected engine provenance: {exec_prov}"
+    pass_item(f"In-Flight parameter sweep verified: z={inspect_payload['redshift']}, Av={inspect_payload['physical_properties']['av']}")
+    pass_item(f"Provenance contract verified: source='{src_prov['source_name']}', engine='{exec_prov['engine']}'")
 
     # -------------------------------------------------------------------------
     # [Step 4] Exact FLRW Cosmology Query
@@ -145,19 +148,21 @@ def main() -> None:
     # [Step 5] 3D Simulation Particle Geometry Streaming
     # -------------------------------------------------------------------------
     section(5, "3D Simulation Particle Geometry Streaming (/api/galaxy3d)")
-    geom_resp = server._tool_get_3d_galaxy({"galaxy_id": "TNG-0059", "coordinate_frame": "physical_rest"})
-    assert geom_resp.get("galaxy_id") == "TNG-0059", f"Unexpected galaxy geometry: {geom_resp}"
-    assert geom_resp.get("total_particles", 0) > 0, f"No particles loaded: {geom_resp}"
-    assert geom_resp.get("geometry_source") == "simulation_derived", f"Unexpected geometry source: {geom_resp}"
-    pass_item(f"Streamed 3D morphology particles for {geom_resp['galaxy_id']}: {geom_resp['total_particles']} particles (R_half={geom_resp.get('half_mass_radius_kpc', 0):.2f} kpc)")
+    geom_resp = server._tool_get_3d_galaxy({"galaxy_id": "tng100_subhalo_real", "coordinate_frame": "physical_rest"})
+    geom_payload = geom_resp.get("payload", {})
+    assert geom_payload.get("galaxy_id") == "tng100_subhalo_424601", f"Unexpected galaxy geometry: {geom_resp}"
+    assert sum((geom_payload.get("particle_counts") or {}).values()) > 0, f"No particles loaded: {geom_resp}"
+    assert geom_payload.get("geometry_source") == "simulation_derived", f"Unexpected geometry source: {geom_resp}"
+    pass_item(f"Streamed 3D morphology particles for {geom_payload['galaxy_id']}: {geom_payload['particle_counts']} (R_half={geom_payload.get('half_mass_radius_kpc', 0):.2f} kpc)")
 
     # -------------------------------------------------------------------------
     # [Step 6] Multi-Epoch Evolutionary Lineage & Mass Assembly
     # -------------------------------------------------------------------------
     section(6, "Multi-Epoch Evolutionary Lineage & Mass Assembly (/api/evolution)")
     evol_resp = server._tool_get_evolution_track({"galaxy_id": "TNG-DISC-01"})
-    assert evol_resp.get("galaxy_id") == "TNG-DISC-01", f"Unexpected evolution track: {evol_resp}"
-    snapshots = evol_resp.get("snapshots") or evol_resp.get("main_branch", [])
+    evol_payload = evol_resp.get("payload", {})
+    assert evol_payload.get("galaxy_id") == "TNG-DISC-01", f"Unexpected evolution track: {evol_resp}"
+    snapshots = evol_payload.get("snapshots") or evol_payload.get("main_branch", [])
     assert len(snapshots) >= 4, f"Insufficient snapshots: {evol_resp}"
     pass_item(f"Evolution track streamed: {len(snapshots)} snapshots spanning z={snapshots[0]['redshift']} to z={snapshots[-1]['redshift']}")
 
@@ -166,10 +171,11 @@ def main() -> None:
     # -------------------------------------------------------------------------
     section(7, "Scientific Sentry 4-Tier QA Audit In-Flight Execution (/api/audit)")
     audit_resp = server._tool_run_sentry_audit({"sample_size": 5000})
-    assert audit_resp.get("status") in ("PASS", "ANOMALIES_DETECTED"), f"Unexpected audit: {audit_resp}"
-    assert "pristine_count" in audit_resp, f"Missing pristine count: {audit_resp}"
-    assert "compliance_rate_pct" in audit_resp, f"Missing compliance rate: {audit_resp}"
-    pass_item(f"Live Sentry audit executed: {audit_resp['pristine_count']}/{audit_resp['sample_size']} pristine ({audit_resp['compliance_rate_pct']:.2f}% invariant compliance)")
+    audit_payload = audit_resp.get("payload", {})
+    assert audit_payload.get("status") in ("PASSED", "WARNING"), f"Unexpected audit: {audit_resp}"
+    assert "passed_count" in audit_payload, f"Missing passed_count: {audit_resp}"
+    assert "pass_rate_pct" in audit_payload, f"Missing pass_rate_pct: {audit_resp}"
+    pass_item(f"Live Sentry audit executed: {audit_payload['passed_count']}/{audit_payload['total_galaxies_evaluated']} pristine ({audit_payload['pass_rate_pct']:.2f}% invariant compliance)")
 
     # -------------------------------------------------------------------------
     # [Step 8] Viewport Maximization & Collapsible Drawer Architecture

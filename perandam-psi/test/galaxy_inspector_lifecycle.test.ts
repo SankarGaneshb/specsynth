@@ -196,9 +196,11 @@ test('WP5: Real GalaxyInspector Component Handles Rapid Changes, Aborts, Out-of-
       fetchCalls[0].resolve({
         ok: true,
         json: async () => ({
-          fluxes_cgs: { jwst_f200w: 999 },
-          photometry: { jwst_f200w: 19.0 },
-          execution_provenance: { executor: 'StaleExecutor' },
+          payload: {
+            fluxes_cgs: { jwst_f200w: 999 },
+            photometry: { jwst_f200w: 19.0 },
+          },
+          execution_provenance: { execution_mode: 'live_backend', engine: 'StaleExecutor' },
         }),
       });
       await sleep(230);
@@ -215,9 +217,12 @@ test('WP5: Real GalaxyInspector Component Handles Rapid Changes, Aborts, Out-of-
       fetchCalls[1].resolve({
         ok: true,
         json: async () => ({
-          fluxes_cgs: { jwst_f090w: 2e-30, jwst_f150w: 2e-30, jwst_f200w: 2e-30, jwst_f277w: 2e-30, jwst_f356w: 2e-30, jwst_f444w: 2e-30 },
-          photometry: { jwst_f090w: 22.1, jwst_f150w: 22.2, jwst_f200w: 22.3, jwst_f277w: 22.4, jwst_f356w: 22.5, jwst_f444w: 22.6 },
-          execution_provenance: { executor: 'SpecSynth Python GEMM (:8000)' },
+          payload: {
+            fluxes_cgs: { jwst_f090w: 2e-30, jwst_f150w: 2e-30, jwst_f200w: 2e-30, jwst_f277w: 2e-30, jwst_f356w: 2e-30, jwst_f444w: 2e-30 },
+            photometry: { jwst_f090w: 22.1, jwst_f150w: 22.2, jwst_f200w: 22.3, jwst_f277w: 22.4, jwst_f356w: 22.5, jwst_f444w: 22.6 },
+          },
+          execution_provenance: { execution_mode: 'live_backend', engine: 'SpecSynth Python Engine (BLAS/GEMM)' },
+          methods_config: { is_dynamic_override: true },
         }),
       });
       await sleep(30);

@@ -29,17 +29,34 @@ export const ColorColorPlot: React.FC<ColorColorPlotProps> = ({
     );
   }, [selectedGalaxy, currentZ, currentAv, filters]);
 
-  const activeColorX = Number(
-    ((activeModel.mags['jwst_f200w'] ?? 26.0) - (activeModel.mags['jwst_f277w'] ?? 26.0)).toFixed(2)
-  );
-  const activeColorY = Number(
-    ((activeModel.mags['jwst_f150w'] ?? 26.0) - (activeModel.mags['jwst_f444w'] ?? 26.0)).toFixed(2)
-  );
+  const readColorPair = (mags: Record<string, number>): { colorX: number; colorY: number } | null => {
+    const f150 = mags['jwst_f150w'];
+    const f200 = mags['jwst_f200w'];
+    const f277 = mags['jwst_f277w'];
+    const f444 = mags['jwst_f444w'];
+    if (
+      !Number.isFinite(f150) ||
+      !Number.isFinite(f200) ||
+      !Number.isFinite(f277) ||
+      !Number.isFinite(f444)
+    ) {
+      return null;
+    }
+    return {
+      colorX: Number((f200 - f277).toFixed(2)),
+      colorY: Number((f150 - f444).toFixed(2)),
+    };
+  };
+
+  const activeColors = readColorPair(activeModel.mags);
+  const activeColorX = activeColors?.colorX ?? null;
+  const activeColorY = activeColors?.colorY ?? null;
 
   // Compute Redshift Evolutionary Track across z in [0.2, 8.5] using the forward model
   const zTrackSteps = [0.2, 0.5, 0.8, 1.2, 1.6, 2.0, 2.5, 3.0, 3.8, 4.8, 6.0, 7.2, 8.5];
   const trackData = useMemo(() => {
-    return zTrackSteps.map((zVal) => {
+    const pts: Array<{ z: number; colorX: number; colorY: number }> = [];
+    for (const zVal of zTrackSteps) {
       const model = forwardModelGalaxy(
         selectedGalaxy.sed,
         selectedGalaxy.redshift,
@@ -48,19 +65,21 @@ export const ColorColorPlot: React.FC<ColorColorPlotProps> = ({
         selectedGalaxy.av,
         filters
       );
-      const cx = (model.mags['jwst_f200w'] ?? 26.0) - (model.mags['jwst_f277w'] ?? 26.0);
-      const cy = (model.mags['jwst_f150w'] ?? 26.0) - (model.mags['jwst_f444w'] ?? 26.0);
-      return { z: zVal, colorX: Number(cx.toFixed(2)), colorY: Number(cy.toFixed(2)) };
-    });
+      const pair = readColorPair(model.mags);
+      if (pair) {
+        pts.push({ z: zVal, colorX: pair.colorX, colorY: pair.colorY });
+      }
+    }
+    return pts;
   }, [selectedGalaxy, filters]);
 
   // Adaptive bounds ensuring active galaxy and full track are enclosed
-  const allX = [activeColorX, ...trackData.map((t) => t.colorX)];
-  const allY = [activeColorY, ...trackData.map((t) => t.colorY)];
-  const minX = Math.min(-1.5, Math.floor(Math.min(...allX) - 0.5));
-  const maxX = Math.max(2.5, Math.ceil(Math.max(...allX) + 0.5));
-  const minY = Math.min(-3.5, Math.floor(Math.min(...allY) - 0.5));
-  const maxY = Math.max(4.0, Math.ceil(Math.max(...allY) + 0.5));
+  const allX = [...(activeColorX !== null ? [activeColorX] : []), ...trackData.map((t) => t.colorX)];
+  const allY = [...(activeColorY !== null ? [activeColorY] : []), ...trackData.map((t) => t.colorY)];
+  const minX = allX.length ? Math.min(-1.5, Math.floor(Math.min(...allX) - 0.5)) : -1.5;
+  const maxX = allX.length ? Math.max(2.5, Math.ceil(Math.max(...allX) + 0.5)) : 2.5;
+  const minY = allY.length ? Math.min(-3.5, Math.floor(Math.min(...allY) - 0.5)) : -3.5;
+  const maxY = allY.length ? Math.max(4.0, Math.ceil(Math.max(...allY) + 0.5)) : 4.0;
 
   // Dimensions
   const svgWidth = 440;
@@ -73,8 +92,8 @@ export const ColorColorPlot: React.FC<ColorColorPlotProps> = ({
   const toScreenX = (val: number) => padding.left + ((val - minX) / (maxX - minX)) * plotWidth;
   const toScreenY = (val: number) => padding.top + plotHeight - ((val - minY) / (maxY - minY)) * plotHeight;
 
-  const activeScreenX = toScreenX(activeColorX);
-  const activeScreenY = toScreenY(activeColorY);
+  const activeScreenX = activeColorX !== null ? toScreenX(activeColorX) : null;
+  const activeScreenY = activeColorY !== null ? toScreenY(activeColorY) : null;
 
   // Axis ticks
   const xTicks: number[] = [];
@@ -240,7 +259,10 @@ export const ColorColorPlot: React.FC<ColorColorPlotProps> = ({
             const isMilestone = [0.5, 2.0, 5.0, 8.0].some((target) => Math.abs(pt.z - target) < 0.35);
 
             // Distance to active beacon to prevent visual label collision
-            const distToActive = Math.hypot(sx - activeScreenX, sy - activeScreenY);
+            const distToActive =
+              activeScreenX !== null && activeScreenY !== null
+                ? Math.hypot(sx - activeScreenX, sy - activeScreenY)
+                : Infinity;
             const shouldShowLabel = isMilestone && distToActive > 24;
 
             return (
@@ -295,6 +317,7 @@ export const ColorColorPlot: React.FC<ColorColorPlotProps> = ({
           </g>
 
           {/* Active Target Galaxy Beacon (Unambiguous Target Reticle + Beacon) */}
+          {activeScreenX !== null && activeScreenY !== null && (
           <g>
             {/* Outer pulsating reticle */}
             <circle
@@ -351,6 +374,7 @@ export const ColorColorPlot: React.FC<ColorColorPlotProps> = ({
               </text>
             </g>
           </g>
+          )}
         </g>
 
         {/* Axis Labels */}
@@ -382,7 +406,12 @@ export const ColorColorPlot: React.FC<ColorColorPlotProps> = ({
       <div className="mt-1 flex items-center justify-between text-xs text-slate-200 font-mono bg-cosmos-900/90 rounded px-3 py-1.5 border border-cosmos-800 shadow-sm">
         <div className="flex items-center space-x-2 text-xs font-semibold">
           <span className="w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse" />
-          <span>Active Position: ({activeColorX.toFixed(2)}, {activeColorY.toFixed(2)})</span>
+          <span>
+            Active Position:{' '}
+            {activeColorX !== null && activeColorY !== null
+              ? `(${activeColorX.toFixed(2)}, ${activeColorY.toFixed(2)})`
+              : 'Unavailable (missing bands)'}
+          </span>
         </div>
         <span className="text-xs text-indigo-300">
           Dotted curve = Redshift trajectory z ∈ [0.2, 8.5]

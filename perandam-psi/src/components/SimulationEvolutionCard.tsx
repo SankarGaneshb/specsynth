@@ -27,17 +27,25 @@ export const SimulationEvolutionCard: React.FC<SimulationEvolutionCardProps> = (
   activeTrackId: controlledTrackId,
   onChangeTrackId,
 }) => {
-  const [internalTrackId, setInternalTrackId] = useState<string>('TNG-SUBLINK-424601');
+  const [internalTrackId, setInternalTrackId] = useState<string>(controlledTrackId || '');
   const [isCollapsed, setIsCollapsed] = useState<boolean>(false);
 
-  const activeTrackId = controlledTrackId || internalTrackId;
+  const activeTrackId = controlledTrackId !== undefined ? controlledTrackId : internalTrackId;
   const setTrackId = onChangeTrackId || setInternalTrackId;
 
   const tracks = (evolutionTracksData as any)?.tracks || {};
-  const currentTrack = tracks[activeTrackId] || tracks['TNG-SUBLINK-424601'] || tracks['TNG-DISC-01'];
+  const matchedTrackEntry = Object.entries(tracks).find(
+    ([key, t]: [string, any]) => key === activeTrackId || t?.galaxy_id === activeTrackId
+  );
+  const selectedTrackKey = matchedTrackEntry ? matchedTrackEntry[0] : activeTrackId;
+  const currentTrack: any = matchedTrackEntry ? matchedTrackEntry[1] : null;
   const mainBranch: any[] = currentTrack?.main_branch || [];
   const mergers: any[] = currentTrack?.mergers || [];
-  const isSimDerived = currentTrack?.data_mode === 'simulation_derived';
+  const isVerifiedSimTrack = Boolean(
+    currentTrack?.data_mode === 'simulation_derived' &&
+      currentTrack?.verification_status === 'verified' &&
+      currentTrack?.content_sha256
+  );
 
   // Find the closest snapshot to currentRedshift
   const activeSnapshot = useMemo(() => {
@@ -54,7 +62,18 @@ export const SimulationEvolutionCard: React.FC<SimulationEvolutionCardProps> = (
     return closest;
   }, [mainBranch, currentRedshift]);
 
-  if (!currentTrack || !activeSnapshot) return null;
+  if (!currentTrack || !activeSnapshot) {
+    return (
+      <div className="bg-slate-900/90 backdrop-blur-md border border-slate-700/70 rounded-2xl p-3.5 text-xs text-slate-300">
+        <div className="font-mono font-semibold text-amber-300">
+          No verified evolutionary track available for {activeTrackId || 'selected target'}
+        </div>
+        <div className="text-[11px] text-slate-400 mt-1">
+          Evolutionary lineage is only displayed when an explicit progenitor track exists for this galaxy record (fail-closed, no synthetic mock substitution).
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="bg-slate-900/90 backdrop-blur-md border border-slate-700/70 rounded-2xl p-3.5 shadow-2xl pointer-events-auto w-full select-none text-slate-200 transition-all duration-200">
@@ -63,28 +82,32 @@ export const SimulationEvolutionCard: React.FC<SimulationEvolutionCardProps> = (
         <div className="flex items-center space-x-1.5 min-w-0">
           <Activity className="w-3.5 h-3.5 text-cyan-400 flex-shrink-0 animate-pulse" />
           <span className="text-[11px] font-bold uppercase tracking-wider text-cyan-300 truncate">
-            Simulation Track & SED
+            Evolution Track ({selectedTrackKey})
           </span>
         </div>
         <div className="flex items-center space-x-1 flex-shrink-0">
           <span
             className={`text-[9px] px-1.5 py-0.5 rounded font-mono font-semibold ${
-              isSimDerived
+              isVerifiedSimTrack
                 ? 'bg-emerald-950/80 border border-emerald-600/70 text-emerald-400'
                 : 'bg-amber-950/80 border border-amber-600/70 text-amber-400'
             }`}
           >
-            {isSimDerived ? 'SIMULATION' : 'DEMO'}
+            {isVerifiedSimTrack ? 'VERIFIED SIMULATION' : currentTrack?.data_mode === 'simulation_derived' ? 'UNVERIFIED TRACK' : 'MOCK / DEMO'}
           </span>
-          <select
-            value={activeTrackId}
-            onChange={(e) => setTrackId(e.target.value)}
-            className="bg-slate-950 border border-slate-700 text-[10px] text-slate-300 rounded px-1.5 py-0.5 focus:outline-none focus:border-cyan-400 cursor-pointer"
-          >
-            <option value="TNG-SUBLINK-424601">🌿 TNG-100 SubLink</option>
-            <option value="TNG-DISC-01">📐 TNG Disk (Demo)</option>
-            <option value="TNG-ANOM-01">📐 TNG Monster (Demo)</option>
-          </select>
+          {!controlledTrackId && (
+            <select
+              value={selectedTrackKey}
+              onChange={(e) => setTrackId(e.target.value)}
+              className="bg-slate-950 border border-slate-700 text-[10px] text-slate-300 rounded px-1.5 py-0.5 focus:outline-none focus:border-cyan-400 cursor-pointer"
+            >
+              {Object.keys(tracks).map((k) => (
+                <option key={k} value={k}>
+                  {k}
+                </option>
+              ))}
+            </select>
+          )}
           <button
             onClick={() => setIsCollapsed((prev) => !prev)}
             className="p-1 text-slate-400 hover:text-slate-100 rounded hover:bg-slate-800 transition cursor-pointer"

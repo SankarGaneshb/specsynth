@@ -114,12 +114,17 @@ test('Issue #39: ProvenanceModal Renders Evidence-Only Defaults and Preserves So
       copyBtn.click();
     });
     const exported1 = JSON.parse(copiedJson);
-    assert.equal(exported1.dimensions.data_classification, 'unknown_unverified');
-    assert.equal(exported1.dimensions.source_verification, 'unknown');
-    assert.equal(exported1.dimensions.execution_provenance, null, 'Missing execution_provenance must remain null');
-    assert.equal(exported1.execution_provenance.timestamp_utc, 'Not Recorded', 'Must NOT synthesize timestamp_utc');
-    assert.equal(exported1.execution_provenance.backend_url, 'Not Recorded', 'Must NOT fabricate backend_url from isConnected');
-    assert.equal(exported1.execution_provenance.latency_ms, null, 'Must NOT fabricate <1 latency');
+    assert.equal(exported1.schema_version, '1.0.0');
+    assert.equal(exported1.dimensions['3_data_classification'], 'unknown_unverified');
+    assert.equal(exported1.dimensions['2_source_verification'], 'unknown');
+    assert.equal(exported1.dimensions['4_execution_provenance'], null, 'Missing execution_provenance must remain null');
+    assert.equal(exported1.execution_provenance, null, 'Missing execution_provenance must remain null');
+    assert.equal(
+      exported1.payload.particle_accounting.coordinate_frame,
+      'Not Declared in Record',
+      'Missing 3D coordinate_frame must NOT default to hardcoded physical_rest (kpc)'
+    );
+    assert.ok(typeof exported1.result_contract_sha256 === 'string' && exported1.result_contract_sha256.length === 64);
 
     // Switch to Execution tab and verify EXECUTION NOT RECORDED
     const execTab = Array.from(container.querySelectorAll('button')).find((b) =>
@@ -178,6 +183,131 @@ test('Issue #39: ProvenanceModal Renders Evidence-Only Defaults and Preserves So
         root!.unmount();
       });
     }
+    if (fs.existsSync(tmpOut)) fs.unlinkSync(tmpOut);
+  }
+});
+
+test('SentryAuditModal: Fails Closed Offline / On Error and Renders Live ScientificResultContract Without Mock Fallback', async () => {
+  const dom = setupDom();
+  const tmpOut = path.join(__dirname, `.tmp_sentry_modal_${process.pid}.mjs`);
+  const originalFetch = globalThis.fetch;
+
+  await esbuild.build({
+    entryPoints: [path.join(PSI_ROOT, 'src/components/SentryAuditModal.tsx')],
+    bundle: true,
+    platform: 'node',
+    format: 'esm',
+    external: ['react', 'react-dom', 'react-dom/client', 'lucide-react'],
+    outfile: tmpOut,
+  });
+
+  let container: HTMLElement | null = null;
+  let root: ReturnType<typeof createRoot> | null = null;
+
+  try {
+    const mod = await import(pathToFileURL(tmpOut).href);
+    const SentryAuditModal = mod.SentryAuditModal;
+    assert.ok(SentryAuditModal, 'SentryAuditModal must export');
+
+    container = dom.window.document.getElementById('root')!;
+    root = createRoot(container);
+
+    // 1. Offline -> MUST fail closed (no 99.41% / 508 / fake SHA-256 fallback)
+    await act(async () => {
+      root!.render(
+        React.createElement(SentryAuditModal, {
+          isOpen: true,
+          onClose: () => {},
+          isConnected: false,
+        })
+      );
+    });
+    assert.match(container.textContent || '', /Offline \(Audit Unavailable\)/);
+    assert.doesNotMatch(container.textContent || '', /99\.41%|508|e3b0c44298fc/);
+
+    // 2. Live backend HTTP 503 missing Zarr store -> renders real error without fake passing scoreboard
+    globalThis.fetch = (async () => ({
+      ok: false,
+      status: 503,
+      json: async () => ({ error: 'No synthesized Zarr store found' }),
+    })) as any;
+
+    await act(async () => {
+      root!.render(
+        React.createElement(SentryAuditModal, {
+          isOpen: true,
+          onClose: () => {},
+          isConnected: true,
+        })
+      );
+    });
+    assert.match(container.textContent || '', /No synthesized Zarr store found/);
+    assert.doesNotMatch(container.textContent || '', /7f9a2b8c4d1e|99\.64%/);
+
+    // 3. Live backend valid ScientificResultContract response -> renders exact metrics & contract digest
+    const fakeContractSha = 'a'.repeat(64);
+    globalThis.fetch = (async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        schema_version: '1.0.0',
+        result_id: 'sentry_audit:demo_run',
+        result_contract_sha256: fakeContractSha,
+        source_provenance: { source_name: 'specsynth_zarr:demo_run' },
+        execution_provenance: {
+          execution_mode: 'live_backend',
+          engine: 'SpecSynth Scientific Sentry Engine',
+          timestamp_utc: '2026-12-03T00:00:00Z',
+        },
+        payload: {
+          status: 'PASSED',
+          total_galaxies_evaluated: 250,
+          passed_count: 250,
+          flagged_count: 0,
+          pass_rate_pct: 100.0,
+          base_dir: 'demo_run',
+          tier_summary: {
+            tier1_numerical: 0,
+            tier2_physical: 0,
+            tier3_population: 0,
+            tier4_quarantine: 0,
+          },
+        },
+      }),
+    })) as any;
+
+    await act(async () => {
+      const reRunBtn = Array.from(container!.querySelectorAll('button')).find((b) =>
+        b.textContent?.includes('Re-Run')
+      );
+      reRunBtn?.click();
+    });
+    assert.match(container.textContent || '', /100\.0%/);
+    assert.match(container.textContent || '', /of 250 sample/);
+    assert.match(container.textContent || '', /Store: demo_run/);
+    assert.match(container.textContent || '', new RegExp(fakeContractSha));
+
+    // Verify resultContract rejects invalid execution_mode fail-closed instead of coercing to null
+    const { buildScientificResultContract } = await import('../src/utils/resultContract.mjs');
+    assert.throws(
+      () =>
+        buildScientificResultContract({
+          result_id: 'bad_exec',
+          quantity_name: 'test',
+          physical_units: 'unitless',
+          source_provenance: { data_mode: 'analytical_mock', verification_status: 'declared' },
+          execution_provenance: { execution_mode: 'spoofed_mode', engine: 'test' },
+          payload: {},
+        }),
+      /invalid execution_mode/
+    );
+  } finally {
+    if (root) {
+      await act(async () => {
+        root!.unmount();
+      });
+    }
+    globalThis.fetch = originalFetch;
     if (fs.existsSync(tmpOut)) fs.unlinkSync(tmpOut);
   }
 });

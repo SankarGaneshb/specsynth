@@ -150,8 +150,11 @@ export class MCPBridgeClient {
   /**
    * Inspect synthesized properties, flux, and SFH for a galaxy by ID or index.
    */
-  async inspectGalaxy(galaxyIdOrIdx: string | number, base: string = './run'): Promise<any> {
-    const args: Record<string, any> = { base };
+  async inspectGalaxy(galaxyIdOrIdx: string | number, base?: string): Promise<any> {
+    const args: Record<string, any> = {};
+    if (base) {
+      args.base = base;
+    }
     if (typeof galaxyIdOrIdx === 'number') {
       args.galaxy_idx = galaxyIdOrIdx;
     } else {
@@ -163,8 +166,12 @@ export class MCPBridgeClient {
   /**
    * Run 4-tier automated Scientific Sentry audit.
    */
-  async runSentryAudit(sampleSize: number = 5000, base: string = './run'): Promise<any> {
-    return this.callTool('specsynth_run_sentry_audit', { sample_size: sampleSize, base });
+  async runSentryAudit(sampleSize: number = 5000, base?: string): Promise<any> {
+    const args: Record<string, any> = { sample_size: sampleSize };
+    if (base) {
+      args.base = base;
+    }
+    return this.callTool('specsynth_run_sentry_audit', args);
   }
 
   /**
