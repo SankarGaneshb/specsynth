@@ -21,14 +21,17 @@ if str(repo_root) not in sys.path:
 from specsynth.governance import (
     FORWARD_BASELINE_SHA,
     P0_BASELINE_SHA,
+    BaselineVerificationError,
     BaselineVerificationResult,
     ForwardVerificationResult,
+    ShallowHistoryError,
     verify_forward_baseline,
     verify_frozen_baseline,
 )
 
 
 def _run_historical_mode(args: argparse.Namespace) -> int:
+    target_repo = args.repo.resolve()
     print("=" * 80)
     print("  SPECSYNTH ARCHITECTURE FREEZE VERIFIER (HISTORICAL AUDIT MODE)")
     print(f"  Auditing Against Immutable P0 Baseline: {args.baseline[:12]}")
@@ -36,7 +39,7 @@ def _run_historical_mode(args: argparse.Namespace) -> int:
     print("=" * 80)
 
     res: BaselineVerificationResult = verify_frozen_baseline(
-        repo_path=repo_root,
+        repo_path=target_repo,
         baseline_sha=args.baseline,
         strict=args.strict,
     )
@@ -92,6 +95,7 @@ def _run_historical_mode(args: argparse.Namespace) -> int:
 
 
 def _run_forward_mode(args: argparse.Namespace) -> int:
+    target_repo = args.repo.resolve()
     base_ref = args.base or FORWARD_BASELINE_SHA
     print("=" * 80)
     print("  SPECSYNTH FORWARD-DEVELOPMENT BASELINE VERIFIER (Issue #42)")
@@ -99,14 +103,32 @@ def _run_forward_mode(args: argparse.Namespace) -> int:
     print(f"  Requested Base / Target     : {base_ref[:12] if len(base_ref) == 40 else base_ref} -> {args.target}")
     print("=" * 80)
 
-    res: ForwardVerificationResult = verify_forward_baseline(
-        repo_path=repo_root,
-        base_ref=base_ref,
-        target_ref=args.target,
-        use_merge_base=not args.no_merge_base,
-        require_base_ancestor=args.require_base_ancestor,
-        strict=args.strict,
-    )
+    output_path = args.output.resolve()
+    try:
+        res: ForwardVerificationResult = verify_forward_baseline(
+            repo_path=target_repo,
+            base_ref=base_ref,
+            target_ref=args.target,
+            use_merge_base=not args.no_merge_base,
+            require_base_ancestor=args.require_base_ancestor,
+            strict=args.strict,
+        )
+    except BaselineVerificationError as exc:
+        status = "SHALLOW_HISTORY_ERROR" if isinstance(exc, ShallowHistoryError) else "ANCESTRY_ERROR"
+        failure_payload = {
+            "mode": "forward",
+            "configured_forward_baseline_sha": FORWARD_BASELINE_SHA,
+            "requested_base_ref": base_ref,
+            "target_ref": args.target,
+            "status": status,
+            "passed": False,
+            "diagnostic_summary": str(exc),
+        }
+        with open(output_path, "w", encoding="utf-8") as f:
+            json.dump(failure_payload, f, indent=2)
+        print(f"\n[FAIL] {exc}")
+        print(f"Machine-readable failure report written to: {output_path}")
+        return 1
 
     print(f"Target Commit   : {res.target_commit_sha[:12]} ({res.tested_branch})")
     print(f"Comparison Base : {res.comparison_base_sha[:12]} (merge-base={'ON' if res.used_merge_base else 'OFF'})")
@@ -121,7 +143,6 @@ def _run_forward_mode(args: argparse.Namespace) -> int:
     print(f"Overall Status         : {res.status}")
     print("=" * 80)
 
-    output_path = args.output.resolve()
     with open(output_path, "w", encoding="utf-8") as f:
         json.dump(res.to_dict(), f, indent=2)
     print(f"Machine-readable forward verification report written to: {output_path}")
@@ -176,6 +197,12 @@ def main() -> int:
         type=Path,
         default=Path("baseline_verification_report.json"),
         help="Path to export machine-readable JSON report",
+    )
+    parser.add_argument(
+        "--repo",
+        type=Path,
+        default=repo_root,
+        help="Path to Git repository root (defaults to Specsynth repository root)",
     )
     parser.add_argument(
         "--strict",

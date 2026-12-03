@@ -367,9 +367,38 @@ def test_forward_mode_diverged_baseline_fails_closed_when_ancestry_required(tmp_
             strict=True,
         )
 
-    # CLI also exits non-zero when --require-base-ancestor fails
+    # CLI exits non-zero and writes failure JSON when --require-base-ancestor fails on diverged history
     repo_root = Path(__file__).resolve().parents[1]
     cli_path = repo_root / "scripts" / "verify_frozen_baseline.py"
+    fail_out = tmp_path / "cli_ancestry_fail.json"
+    fail_proc = subprocess.run(
+        [
+            sys.executable,
+            str(cli_path),
+            "--mode",
+            "forward",
+            "--repo",
+            str(tmp_path),
+            "--base",
+            forward_sha,
+            "--target",
+            diverged_sha,
+            "--require-base-ancestor",
+            "--strict",
+            "--output",
+            str(fail_out),
+        ],
+        cwd=str(repo_root),
+        capture_output=True,
+        text=True,
+    )
+    assert fail_proc.returncode != 0
+    fail_data = json.loads(fail_out.read_text(encoding="utf-8"))
+    assert fail_data["mode"] == "forward"
+    assert fail_data["status"] == "ANCESTRY_ERROR"
+    assert fail_data["passed"] is False
+
+    # CLI exits zero when base is an ancestor of target
     ok_res = verify_forward_baseline(
         repo_path=tmp_path,
         base_ref=common_sha,
