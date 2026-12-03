@@ -2,6 +2,11 @@ import React, { useState, useEffect, useRef, Suspense, lazy } from 'react';
 import { Navbar } from './components/Navbar';
 import { SkyCanvas } from './components/SkyCanvas';
 import { CosmicTimeScrubber } from './components/CosmicTimeScrubber';
+import {
+  FontScale,
+  FONT_SCALE_ROOT_PX,
+  FONT_SCALE_STORAGE_KEY,
+} from './components/CosmicFontScaleSelector';
 import { Galaxy, CatalogManifest, FilterCurveData, SkyColorMode, ViewportMode } from './types/galaxy';
 import customGalaxiesData from './data/custom_galaxies.json';
 import goodsSUrl from './data/tng_goods_s_mock_508.json?url';
@@ -79,6 +84,20 @@ export const App: React.FC = () => {
   const [visitedTwin, setVisitedTwin] = useState<boolean>(false);
   const [discoveryMode, setDiscoveryMode] = useState<boolean>(false);
   const [scrubberZ, setScrubberZ] = useState<number>(0.0);
+  const [fontScale, setFontScale] = useState<FontScale>(() => {
+    if (typeof window === 'undefined') return 'M';
+    const saved = window.localStorage.getItem(FONT_SCALE_STORAGE_KEY);
+    return saved === 'S' || saved === 'M' || saved === 'L' ? saved : 'M';
+  });
+
+  useEffect(() => {
+    if (typeof document !== 'undefined') {
+      document.documentElement.style.fontSize = `${FONT_SCALE_ROOT_PX[fontScale]}px`;
+    }
+    if (typeof window !== 'undefined') {
+      window.localStorage.setItem(FONT_SCALE_STORAGE_KEY, fontScale);
+    }
+  }, [fontScale]);
 
   useEffect(() => {
     let cancelled = false;
@@ -203,32 +222,138 @@ export const App: React.FC = () => {
   };
 
   return (
-    <div className="w-screen h-screen flex flex-col bg-cosmos-950 text-slate-100 overflow-hidden font-sans">
-      {/* Top Navbar */}
-      <Navbar
-        nGalaxies={galaxies.length}
-        selectedId={selectedGalaxy?.id || null}
-        isConnected={isConnected}
-        colorMode={colorMode}
-        onChangeColorMode={setColorMode}
-        viewportMode={viewportMode}
-        onToggleViewportMode={() => handleViewportChange(viewportMode === 'twin' ? '2d' : 'twin')}
-        onChangeViewportMode={handleViewportChange}
-        onResetView={() => setResetTrigger((prev) => prev + 1)}
-        onSelectGalaxy={handleSelectById}
-        onOpenGuide={() => setIsGuideOpen(true)}
-        onOpenAudit={() => setIsAuditOpen(true)}
-        galaxies={galaxies}
-        discoveryMode={discoveryMode}
-        onToggleDiscoveryMode={() => setDiscoveryMode((prev) => !prev)}
-        datasetId={datasetId}
-        onSwitchDataset={handleSwitchDataset}
-      />
+    <div className="w-screen h-screen flex flex-row bg-cosmos-950 text-slate-100 overflow-hidden font-sans">
+      {/* Left Workbench Column: Navbar + Active Viewport */}
+      <div className="flex-1 min-w-0 h-full flex flex-col overflow-hidden">
+        {/* Top Navbar */}
+        <Navbar
+          nGalaxies={galaxies.length}
+          selectedId={selectedGalaxy?.id || null}
+          isConnected={isConnected}
+          colorMode={colorMode}
+          onChangeColorMode={setColorMode}
+          viewportMode={viewportMode}
+          onToggleViewportMode={() => handleViewportChange(viewportMode === 'twin' ? '2d' : 'twin')}
+          onChangeViewportMode={handleViewportChange}
+          onResetView={() => setResetTrigger((prev) => prev + 1)}
+          onSelectGalaxy={handleSelectById}
+          onOpenGuide={() => setIsGuideOpen(true)}
+          onOpenAudit={() => setIsAuditOpen(true)}
+          galaxies={galaxies}
+          discoveryMode={discoveryMode}
+          onToggleDiscoveryMode={() => setDiscoveryMode((prev) => !prev)}
+          datasetId={datasetId}
+          onSwitchDataset={handleSwitchDataset}
+          fontScale={fontScale}
+          onChangeFontScale={setFontScale}
+        />
+
+        {/* Main Sky & 3D Viewport Area: Persistent Viewports (Zero WebGL Context Churn once visited) */}
+        <div className="flex-1 min-h-0 relative flex overflow-hidden">
+          {/* 3D Galaxy Stage (Milky Way Comparator) */}
+          {(visitedTwin || viewportMode === 'twin') && (selectedGalaxy || galaxies[0]) && (
+            <div className={`flex-1 h-full relative ${viewportMode === 'twin' ? 'block' : 'hidden'}`}>
+              <Suspense fallback={null}>
+                <MilkyWayComparator3D
+                  galaxy={selectedGalaxy || galaxies[0]}
+                  allGalaxies={galaxies}
+                  onSelectGalaxy={(g) => handleSelectGalaxy(g)}
+                  onClose={() => handleViewportChange(previousViewportMode)}
+                  onCloseLabel={previousViewportMode === '3d' ? 'Back to 3D Lightcone' : 'Back to 2D Sky'}
+                  isActive={viewportMode === 'twin'}
+                />
+              </Suspense>
+            </div>
+          )}
+
+          {/* 3D Cosmological Lightcone Canvas & Progenitor Trajectories */}
+          {(visited3D || viewportMode === '3d') && (
+            <div className={`flex-1 h-full relative ${viewportMode === '3d' ? 'block' : 'hidden'}`}>
+              <Suspense fallback={null}>
+                <LightconeCanvas3D
+                  galaxies={galaxies}
+                  selectedGalaxy={selectedGalaxy}
+                  onSelectGalaxy={handleSelectGalaxy}
+                  centerRa={fieldCenter.ra}
+                  centerDec={fieldCenter.dec}
+                  fieldRadius={fieldCenter.radius_deg}
+                  resetTrigger={resetTrigger}
+                  colorMode={colorMode}
+                  discoveryMode={discoveryMode}
+                  scrubberZ={scrubberZ}
+                  onScrubberChange={handleScrubberChange}
+                  isActive={viewportMode === '3d'}
+                />
+              </Suspense>
+              <CosmicTimeScrubber
+                currentRedshift={scrubberZ}
+                onRedshiftChange={handleScrubberChange}
+                minZ={0.0}
+                maxZ={8.5}
+              />
+            </div>
+          )}
+
+          {/* 2D Projected Sky Canvas */}
+          <div className={`flex-1 h-full relative ${viewportMode === '2d' ? 'block' : 'hidden'}`}>
+            <SkyCanvas
+              galaxies={galaxies}
+              selectedGalaxy={selectedGalaxy}
+              onSelectGalaxy={handleSelectGalaxy}
+              centerRa={fieldCenter.ra}
+              centerDec={fieldCenter.dec}
+              fieldRadius={fieldCenter.radius_deg}
+              resetTrigger={resetTrigger}
+              colorMode={colorMode}
+              discoveryMode={discoveryMode}
+              isActive={viewportMode === '2d'}
+            />
+
+            {/* Floating Field Summary Badge (Bottom Left) */}
+            <div className="absolute bottom-4 left-4 z-10 flex items-center space-x-2 bg-cosmos-900/90 border border-cosmos-800 backdrop-blur px-3 py-1.5 rounded-lg text-xs shadow-lg pointer-events-none font-mono">
+              <Layers className="w-3.5 h-3.5 text-indigo-400" />
+              <span className="text-slate-300 font-semibold font-sans">
+                {datasetId === 'goods_s_mock' ? 'GOODS-S Deep Mock' : 'TNG-100 Calibration'}
+              </span>
+              <span className="text-slate-500">•</span>
+              <span className="text-slate-400">
+                RA {fieldCenter.ra.toFixed(2)}°, Dec {fieldCenter.dec.toFixed(2)}°
+              </span>
+              <span className="text-slate-500">•</span>
+              <span className="text-amber-400 font-bold">
+                {isDatasetLoading ? `${galaxies.length}+ loading...` : `${galaxies.length} galaxies`}
+              </span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Full-Height Right-Docked Galaxy Inspector (Top Corner to Bottom Corner) */}
+      {selectedGalaxy && viewportMode !== 'twin' && (
+        <Suspense fallback={null}>
+          <GalaxyInspector
+            galaxy={selectedGalaxy}
+            allGalaxies={galaxies}
+            filters={filters}
+            onClose={() => setSelectedGalaxy(null)}
+            onUpdateGalaxy={handleUpdateGalaxy}
+            onOpenGalaxyTwin={() => handleViewportChange('twin')}
+            externalZ={scrubberZ}
+            onExternalZChange={setScrubberZ}
+            isConnected={isConnected}
+          />
+        </Suspense>
+      )}
 
       {/* Beginner & Student Guide Modal */}
       {isGuideOpen && (
         <Suspense fallback={null}>
-          <GuideModal isOpen={isGuideOpen} onClose={() => setIsGuideOpen(false)} />
+          <GuideModal
+            isOpen={isGuideOpen}
+            onClose={() => setIsGuideOpen(false)}
+            fontScale={fontScale}
+            onChangeFontScale={setFontScale}
+          />
         </Suspense>
       )}
 
@@ -238,102 +363,6 @@ export const App: React.FC = () => {
           <SentryAuditModal isOpen={isAuditOpen} onClose={() => setIsAuditOpen(false)} isConnected={isConnected} />
         </Suspense>
       )}
-
-      {/* Main Sky & Inspector Area: Persistent Viewports (Zero WebGL Context Churn once visited) */}
-      <div className="flex-1 relative flex overflow-hidden">
-        {/* 3D Galaxy Stage (Milky Way Comparator) */}
-        {(visitedTwin || viewportMode === 'twin') && (selectedGalaxy || galaxies[0]) && (
-          <div className={`flex-1 h-full relative ${viewportMode === 'twin' ? 'block' : 'hidden'}`}>
-            <Suspense fallback={null}>
-              <MilkyWayComparator3D
-                galaxy={selectedGalaxy || galaxies[0]}
-                allGalaxies={galaxies}
-                onSelectGalaxy={(g) => handleSelectGalaxy(g)}
-                onClose={() => handleViewportChange(previousViewportMode)}
-                onCloseLabel={previousViewportMode === '3d' ? 'Back to 3D Lightcone' : 'Back to 2D Sky'}
-                isActive={viewportMode === 'twin'}
-              />
-            </Suspense>
-          </div>
-        )}
-
-        {/* 3D Cosmological Lightcone Canvas & Progenitor Trajectories */}
-        {(visited3D || viewportMode === '3d') && (
-          <div className={`flex-1 h-full relative ${viewportMode === '3d' ? 'block' : 'hidden'}`}>
-            <Suspense fallback={null}>
-              <LightconeCanvas3D
-                galaxies={galaxies}
-                selectedGalaxy={selectedGalaxy}
-                onSelectGalaxy={handleSelectGalaxy}
-                centerRa={fieldCenter.ra}
-                centerDec={fieldCenter.dec}
-                fieldRadius={fieldCenter.radius_deg}
-                resetTrigger={resetTrigger}
-                colorMode={colorMode}
-                discoveryMode={discoveryMode}
-                scrubberZ={scrubberZ}
-                onScrubberChange={handleScrubberChange}
-                isActive={viewportMode === '3d'}
-              />
-            </Suspense>
-            <CosmicTimeScrubber
-              currentRedshift={scrubberZ}
-              onRedshiftChange={handleScrubberChange}
-              minZ={0.0}
-              maxZ={8.5}
-            />
-          </div>
-        )}
-
-        {/* 2D Projected Sky Canvas */}
-        <div className={`flex-1 h-full relative ${viewportMode === '2d' ? 'block' : 'hidden'}`}>
-          <SkyCanvas
-            galaxies={galaxies}
-            selectedGalaxy={selectedGalaxy}
-            onSelectGalaxy={handleSelectGalaxy}
-            centerRa={fieldCenter.ra}
-            centerDec={fieldCenter.dec}
-            fieldRadius={fieldCenter.radius_deg}
-            resetTrigger={resetTrigger}
-            colorMode={colorMode}
-            discoveryMode={discoveryMode}
-            isActive={viewportMode === '2d'}
-          />
-
-          {/* Floating Field Summary Badge (Bottom Left) */}
-          <div className="absolute bottom-4 left-4 z-10 flex items-center space-x-2 bg-cosmos-900/90 border border-cosmos-800 backdrop-blur px-3 py-1.5 rounded-lg text-xs shadow-lg pointer-events-none font-mono">
-            <Layers className="w-3.5 h-3.5 text-indigo-400" />
-            <span className="text-slate-300 font-semibold font-sans">
-              {datasetId === 'goods_s_mock' ? 'GOODS-S Deep Mock' : 'TNG-100 Calibration'}
-            </span>
-            <span className="text-slate-500">•</span>
-            <span className="text-slate-400">
-              RA {fieldCenter.ra.toFixed(2)}°, Dec {fieldCenter.dec.toFixed(2)}°
-            </span>
-            <span className="text-slate-500">•</span>
-            <span className="text-amber-400 font-bold">
-              {isDatasetLoading ? `${galaxies.length}+ loading...` : `${galaxies.length} galaxies`}
-            </span>
-          </div>
-        </div>
-
-        {/* Slide-over Galaxy Inspector */}
-        {selectedGalaxy && viewportMode !== 'twin' && (
-          <Suspense fallback={null}>
-            <GalaxyInspector
-              galaxy={selectedGalaxy}
-              allGalaxies={galaxies}
-              filters={filters}
-              onClose={() => setSelectedGalaxy(null)}
-              onUpdateGalaxy={handleUpdateGalaxy}
-              onOpenGalaxyTwin={() => handleViewportChange('twin')}
-              externalZ={scrubberZ}
-              onExternalZChange={setScrubberZ}
-              isConnected={isConnected}
-            />
-          </Suspense>
-        )}
-      </div>
     </div>
   );
 };

@@ -153,18 +153,18 @@ export const SentryAuditModal: React.FC<SentryAuditModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-in fade-in duration-200">
-      <div className="bg-cosmos-900 border border-cosmos-700 rounded-2xl w-full max-w-xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
+      <div className="bg-cosmos-900 border border-cosmos-700 rounded-2xl w-full max-w-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
         {/* Header */}
-        <div className="py-3 px-5 border-b border-cosmos-800 flex items-center justify-between bg-cosmos-950/80">
+        <div className="py-3.5 px-6 border-b border-cosmos-800 flex items-center justify-between bg-cosmos-950/80 flex-shrink-0">
           <div className="flex items-center space-x-2.5">
             <ShieldCheck className="w-5 h-5 text-emerald-400" />
-            <h2 className="text-base font-bold text-slate-100 font-mono tracking-tight">
+            <h2 className="text-lg font-bold text-slate-100 font-mono tracking-tight">
               Scientific Sentry 4-Tier QA Audit
             </h2>
           </div>
           <button
             onClick={onClose}
-            className="p-1 rounded-lg text-slate-400 hover:text-slate-100 hover:bg-cosmos-800 transition"
+            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-100 hover:bg-cosmos-800 transition"
             title="Close Sentry Modal"
           >
             <X className="w-5 h-5" />
@@ -172,14 +172,14 @@ export const SentryAuditModal: React.FC<SentryAuditModalProps> = ({
         </div>
 
         {/* Content */}
-        <div className="p-5 overflow-y-auto space-y-4 text-xs text-slate-200">
+        <div className="p-6 overflow-y-auto space-y-5 text-sm text-slate-200 flex-1">
           {/* Provenance Badge */}
-          <div className="flex items-center justify-between bg-cosmos-950/70 p-3 rounded-xl border border-cosmos-800">
-            <div className="flex items-center space-x-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 bg-cosmos-950/70 p-3.5 rounded-xl border border-cosmos-800">
+            <div className="flex items-center space-x-2.5">
               <Cpu className={`w-4 h-4 ${isConnected ? 'text-emerald-400' : 'text-rose-400'}`} />
               <span className="text-slate-300 font-medium">Audit Engine:</span>
               <span
-                className={`px-2 py-0.5 rounded font-mono font-bold text-[11px] ${
+                className={`px-2.5 py-0.5 rounded font-mono font-bold text-xs ${
                   isConnected
                     ? 'bg-emerald-950/80 text-emerald-300 border border-emerald-600/70'
                     : 'bg-rose-950/80 text-rose-300 border border-rose-700/70'
@@ -191,7 +191,7 @@ export const SentryAuditModal: React.FC<SentryAuditModalProps> = ({
             <button
               onClick={runAudit}
               disabled={loading || !isConnected}
-              className="flex items-center space-x-1.5 px-3 py-1 rounded-lg bg-cosmos-800 hover:bg-cosmos-700 border border-cosmos-700 text-cyan-300 font-semibold transition cursor-pointer disabled:opacity-50"
+              className="flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-cosmos-800 hover:bg-cosmos-700 border border-cosmos-700 text-cyan-300 text-xs font-semibold transition cursor-pointer disabled:opacity-50"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
               <span>{loading ? 'Auditing...' : 'Re-Run'}</span>
@@ -199,7 +199,7 @@ export const SentryAuditModal: React.FC<SentryAuditModalProps> = ({
           </div>
 
           {error && (
-            <div className="bg-rose-950/60 border border-rose-800/80 rounded-xl p-3 text-rose-200 flex items-start space-x-2">
+            <div className="bg-rose-950/60 border border-rose-800/80 rounded-xl p-3.5 text-sm text-rose-200 flex items-start space-x-2.5">
               <AlertTriangle className="w-4 h-4 text-rose-400 flex-shrink-0 mt-0.5" />
               <span>{error}</span>
             </div>
@@ -208,66 +208,66 @@ export const SentryAuditModal: React.FC<SentryAuditModalProps> = ({
           {auditData && (
             <>
               {/* Compliance Scoreboard */}
-              <div className="grid grid-cols-3 gap-3">
-                <div className="bg-cosmos-950/80 p-3 rounded-xl border border-cosmos-800 text-center">
-                  <div className="text-[10px] uppercase font-bold text-slate-400">Compliance Rate</div>
-                  <div className="text-xl font-extrabold text-emerald-400 font-mono mt-0.5">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="bg-cosmos-950/80 p-3.5 rounded-xl border border-cosmos-800 text-center">
+                  <div className="text-xs uppercase font-bold text-slate-400">Compliance Rate</div>
+                  <div className="text-2xl font-extrabold text-emerald-400 font-mono mt-1">
                     {auditData.pass_rate_pct.toFixed(1)}%
                   </div>
-                  <div className="text-[10px] text-emerald-500/80 font-medium">
+                  <div className="text-xs text-emerald-500/90 font-medium mt-0.5">
                     Status: {auditData.status}
                   </div>
                 </div>
 
-                <div className="bg-cosmos-950/80 p-3 rounded-xl border border-cosmos-800 text-center">
-                  <div className="text-[10px] uppercase font-bold text-slate-400">Pristine Objects</div>
-                  <div className="text-xl font-extrabold text-indigo-300 font-mono mt-0.5">
+                <div className="bg-cosmos-950/80 p-3.5 rounded-xl border border-cosmos-800 text-center">
+                  <div className="text-xs uppercase font-bold text-slate-400">Pristine Objects</div>
+                  <div className="text-2xl font-extrabold text-indigo-300 font-mono mt-1">
                     {auditData.passed_count}
                   </div>
-                  <div className="text-[10px] text-slate-400">
+                  <div className="text-xs text-slate-400 mt-0.5">
                     of {auditData.total_galaxies_evaluated} sample
                   </div>
                 </div>
 
-                <div className="bg-cosmos-950/80 p-3 rounded-xl border border-cosmos-800 text-center">
-                  <div className="text-[10px] uppercase font-bold text-slate-400">Flagged</div>
-                  <div className="text-xl font-extrabold text-amber-400 font-mono mt-0.5">
+                <div className="bg-cosmos-950/80 p-3.5 rounded-xl border border-cosmos-800 text-center">
+                  <div className="text-xs uppercase font-bold text-slate-400">Flagged</div>
+                  <div className="text-2xl font-extrabold text-amber-400 font-mono mt-1">
                     {auditData.flagged_count}
                   </div>
-                  <div className="text-[10px] text-amber-500/80 font-medium">
+                  <div className="text-xs text-amber-500/90 font-medium mt-0.5">
                     Store: {auditData.base_dir || 'Not Recorded'}
                   </div>
                 </div>
               </div>
 
               {/* 4-Tier Invariant Checks */}
-              <div className="space-y-2">
-                <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400 flex items-center space-x-1.5">
-                  <Layers className="w-3.5 h-3.5 text-indigo-400" />
+              <div className="space-y-2.5">
+                <div className="text-xs font-bold uppercase tracking-wider text-slate-400 flex items-center space-x-1.5">
+                  <Layers className="w-4 h-4 text-indigo-400" />
                   <span>4-Tier Invariant Verification Matrix</span>
                 </div>
 
-                <div className="space-y-1.5">
+                <div className="space-y-2">
                   {tierEntries.map((tier) => {
                     const passed = tier.anomalies === 0;
                     return (
                       <div
                         key={tier.title}
-                        className="bg-cosmos-950/70 p-2.5 rounded-lg border border-cosmos-800 flex items-center justify-between"
+                        className="bg-cosmos-950/70 p-3 rounded-xl border border-cosmos-800 flex items-center justify-between gap-3"
                       >
-                        <div className="flex items-center space-x-2">
+                        <div className="flex items-center space-x-2.5">
                           {passed ? (
                             <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0" />
                           ) : (
                             <AlertTriangle className="w-4 h-4 text-amber-400 flex-shrink-0" />
                           )}
                           <div>
-                            <div className="font-semibold text-slate-200">{tier.title}</div>
-                            <div className="text-[10px] text-slate-400">{tier.description}</div>
+                            <div className="font-semibold text-slate-100 text-sm">{tier.title}</div>
+                            <div className="text-xs text-slate-400 mt-0.5">{tier.description}</div>
                           </div>
                         </div>
                         <span
-                          className={`text-[10px] font-mono font-bold px-2 py-0.5 rounded border ${
+                          className={`text-xs font-mono font-bold px-2.5 py-1 rounded-md border flex-shrink-0 ${
                             passed
                               ? 'text-emerald-400 bg-emerald-950/60 border-emerald-800/60'
                               : 'text-amber-300 bg-amber-950/60 border-amber-800/60'
@@ -282,7 +282,7 @@ export const SentryAuditModal: React.FC<SentryAuditModalProps> = ({
               </div>
 
               {/* Provenance Stamp */}
-              <div className="bg-cosmos-950/90 border border-cosmos-800/80 rounded-xl p-3 flex items-center justify-between text-[11px] font-mono text-slate-400 gap-2">
+              <div className="bg-cosmos-950/90 border border-cosmos-800/80 rounded-xl p-3.5 flex flex-wrap items-center justify-between text-xs font-mono text-slate-400 gap-2">
                 <div className="flex items-center space-x-2 min-w-0">
                   <FileCheck className="w-4 h-4 text-cyan-400 flex-shrink-0" />
                   <span className="flex-shrink-0">Contract SHA-256:</span>
@@ -290,8 +290,8 @@ export const SentryAuditModal: React.FC<SentryAuditModalProps> = ({
                     {auditData.provenance.result_contract_sha256}
                   </span>
                 </div>
-                <div className="flex items-center space-x-1 text-slate-500 flex-shrink-0">
-                  <Lock className="w-3 h-3 text-slate-400" />
+                <div className="flex items-center space-x-1.5 text-slate-400 flex-shrink-0">
+                  <Lock className="w-3.5 h-3.5 text-slate-400" />
                   <span>{auditData.provenance.dataset}</span>
                 </div>
               </div>
@@ -300,11 +300,11 @@ export const SentryAuditModal: React.FC<SentryAuditModalProps> = ({
         </div>
 
         {/* Footer */}
-        <div className="py-3 px-5 border-t border-cosmos-800 bg-cosmos-950/60 flex items-center justify-between text-xs text-slate-400">
-          <span>Evidence-only Zarr QA report (no mock cache fallback)</span>
+        <div className="py-3.5 px-6 border-t border-cosmos-800 bg-cosmos-950/60 flex items-center justify-between text-xs text-slate-400 flex-shrink-0">
+          <span>Evidence-only Zarr QA report</span>
           <button
             onClick={onClose}
-            className="px-3 py-1 rounded-lg bg-cosmos-800 hover:bg-cosmos-700 text-slate-200 font-semibold transition cursor-pointer"
+            className="px-4 py-1.5 rounded-lg bg-cosmos-800 hover:bg-cosmos-700 text-slate-100 text-sm font-semibold transition cursor-pointer"
           >
             Done
           </button>

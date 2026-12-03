@@ -274,7 +274,7 @@ export const LightconeCanvas3D: React.FC<LightconeCanvas3DProps> = ({
   const [showDropLines, setShowDropLines] = useState<boolean>(true);
   const [autoRotate, setAutoRotate] = useState<boolean>(false);
   const [isControlsOpen, setIsControlsOpen] = useState<boolean>(false);
-  const [isTreeCardCollapsed, setIsTreeCardCollapsed] = useState<boolean>(false);
+  const [isTreeCardCollapsed, setIsTreeCardCollapsed] = useState<boolean>(true);
 
   // Lineage / Evolutionary Trajectory State
   const [showLineage, setShowLineage] = useState<boolean>(true);
@@ -1354,21 +1354,21 @@ export const LightconeCanvas3D: React.FC<LightconeCanvas3DProps> = ({
       />
 
       {/* Top-Left: Consolidated Cosmic Merger Tree 3D Card */}
-      <div className="absolute top-4 left-4 z-20 pointer-events-none flex flex-col gap-2 max-w-sm sm:max-w-md select-none">
-        <div className="bg-slate-900/90 backdrop-blur-md border border-slate-700/70 rounded-2xl p-4 shadow-2xl pointer-events-auto">
+      <div className="absolute top-3 left-3 z-20 pointer-events-none flex flex-col gap-1.5 max-w-[280px] sm:max-w-[320px] select-none">
+        <div className="bg-slate-900/90 backdrop-blur-md border border-slate-700/70 rounded-xl p-2.5 shadow-2xl pointer-events-auto">
           {/* Header row: Title + Spacebar Hint + Collapse Toggle */}
-          <div className="flex items-center justify-between gap-3 mb-2">
-            <span className="text-xs font-semibold uppercase tracking-wider text-cyan-400">
+          <div className="flex items-center justify-between gap-2 mb-1.5">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-cyan-400">
               Cosmic Merger Tree 3D
             </span>
-            <div className="flex items-center space-x-1.5">
+            <div className="flex items-center space-x-1">
               <span className="text-[10px] text-slate-400 font-mono hidden sm:inline">
-                Press <kbd className="px-1 py-0.5 bg-slate-800 rounded border border-slate-700 text-slate-200">Space</kbd>
+                <kbd className="px-1 py-0.5 bg-slate-800 rounded border border-slate-700 text-slate-200">Space</kbd>
               </span>
               <button
                 type="button"
                 onClick={() => setIsTreeCardCollapsed((prev) => !prev)}
-                className="p-1 rounded text-slate-400 hover:text-slate-100 hover:bg-slate-800 transition cursor-pointer"
+                className="p-0.5 rounded text-slate-400 hover:text-slate-100 hover:bg-slate-800 transition cursor-pointer"
                 title={isTreeCardCollapsed ? "Expand card description" : "Collapse card description"}
               >
                 {isTreeCardCollapsed ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronUp className="w-3.5 h-3.5" />}
@@ -1378,79 +1378,79 @@ export const LightconeCanvas3D: React.FC<LightconeCanvas3DProps> = ({
 
           {/* Segmented Switch Control: Option A vs Option B */}
           <div
-            className="relative grid grid-cols-2 bg-slate-950/90 p-1 rounded-xl border border-slate-700/80 mb-2.5"
+            className="relative grid grid-cols-2 bg-slate-950/90 p-0.5 rounded-lg border border-slate-700/80 mb-2"
             role="group"
             aria-label="Visualization Mode Toggle"
           >
             {/* Animated Sliding Highlight */}
             <div
-              className={`absolute top-1 bottom-1 w-[calc(50%-4px)] rounded-lg shadow-lg transition-all duration-300 ease-out ${
+              className={`absolute top-0.5 bottom-0.5 w-[calc(50%-2px)] rounded-md shadow-lg transition-all duration-300 ease-out ${
                 lineageStyle === 'smooth_spline'
-                  ? 'left-1 bg-gradient-to-r from-cyan-500 to-blue-600 shadow-cyan-500/25'
-                  : 'left-[calc(50%+2px)] bg-gradient-to-r from-emerald-500 to-teal-600 shadow-emerald-500/25'
+                  ? 'left-0.5 bg-gradient-to-r from-cyan-500 to-blue-600 shadow-cyan-500/25'
+                  : 'left-[calc(50%+1px)] bg-gradient-to-r from-emerald-500 to-teal-600 shadow-emerald-500/25'
               }`}
             />
 
             <button
               type="button"
               onClick={() => setLineageStyle('smooth_spline')}
-              className={`relative z-10 py-1.5 px-2 text-xs font-semibold rounded-lg transition-colors flex items-center justify-center gap-1.5 cursor-pointer ${
+              className={`relative z-10 py-1 px-1.5 text-[11px] font-semibold rounded-md transition-colors flex items-center justify-center gap-1 cursor-pointer ${
                 lineageStyle === 'smooth_spline' ? 'text-white' : 'text-slate-400 hover:text-white'
               }`}
             >
               <span>Option A</span>
-              <span className="text-[10px] font-normal opacity-85 hidden sm:inline">(Smooth Spline)</span>
+              <span className="text-[10px] font-normal opacity-85 hidden sm:inline">(Spline)</span>
             </button>
 
             <button
               type="button"
               onClick={() => setLineageStyle('discrete_steps')}
-              className={`relative z-10 py-1.5 px-2 text-xs font-semibold rounded-lg transition-colors flex items-center justify-center gap-1.5 cursor-pointer ${
+              className={`relative z-10 py-1 px-1.5 text-[11px] font-semibold rounded-md transition-colors flex items-center justify-center gap-1 cursor-pointer ${
                 lineageStyle === 'discrete_steps' ? 'text-white' : 'text-slate-400 hover:text-white'
               }`}
             >
               <span>Option B</span>
-              <span className="text-[10px] font-normal opacity-85 hidden sm:inline">(Stepped + Discs)</span>
+              <span className="text-[10px] font-normal opacity-85 hidden sm:inline">(Stepped)</span>
             </button>
           </div>
 
           {!isTreeCardCollapsed && (
             <>
-              <h1 className="text-sm sm:text-base font-bold text-white leading-tight">
+              <h1 className="text-xs sm:text-sm font-bold text-white leading-tight">
                 {lineageStyle === 'smooth_spline'
                   ? 'Smooth Catmull-Rom Spline + Mass Flow'
                   : 'Stepped Segments + Discrete Epoch Discs'}
               </h1>
-              <p className="text-xs text-slate-300 mt-1 leading-relaxed">
+              <p className="text-[11px] text-slate-300 mt-1 leading-snug">
                 {lineageStyle === 'smooth_spline'
                   ? 'Continuous glowing 3D curves interpolate progenitor trajectories with animated particles showing accretion from high-z to low-z.'
                   : 'Polygonal stepped connectors highlight exact snapshot intervals while flat discs mark discrete redshift (z) epochs.'}
               </p>
 
               {/* Live Visual Indicators / Key Takeaways */}
-              <div className="mt-2.5 pt-2.5 border-t border-slate-700/60 grid grid-cols-2 gap-2 text-xs">
-                <div className="flex items-center gap-2">
+              <div className="mt-2 pt-2 border-t border-slate-700/60 grid grid-cols-2 gap-1.5 text-[10px]">
+                <div className="flex items-center gap-1.5">
                   <span
-                    className={`w-2 h-2 rounded-full ${
+                    className={`w-2 h-2 rounded-full flex-shrink-0 ${
                       lineageStyle === 'smooth_spline'
                         ? 'bg-cyan-400 shadow-[0_0_8px_#22d3ee]'
                         : 'bg-emerald-400 shadow-[0_0_8px_#34d399]'
                     }`}
                   />
-                  <span className="text-slate-200 font-medium text-[11px]">
-                    {lineageStyle === 'smooth_spline' ? 'Interpolated spline tube' : 'Stepped polygonal links'}
+                  <span className="text-slate-200 font-medium">
+                    {lineageStyle === 'smooth_spline' ? 'Interpolated spline' : 'Stepped links'}
                   </span>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-1.5">
                   <span
-                    className={`w-2 h-2 rounded-full ${
+                    className={`w-2 h-2 rounded-full flex-shrink-0 ${
                       lineageStyle === 'smooth_spline'
                         ? 'bg-amber-400 shadow-[0_0_8px_#fbbf24]'
                         : 'bg-indigo-400 shadow-[0_0_8px_#818cf8]'
                     }`}
                   />
-                  <span className="text-slate-200 font-medium text-[11px]">
-                    {lineageStyle === 'smooth_spline' ? 'Traveling mass pulses' : 'Discrete epoch discs'}
+                  <span className="text-slate-200 font-medium">
+                    {lineageStyle === 'smooth_spline' ? 'Mass pulses' : 'Epoch discs'}
                   </span>
                 </div>
               </div>
@@ -1458,11 +1458,11 @@ export const LightconeCanvas3D: React.FC<LightconeCanvas3DProps> = ({
           )}
 
           {/* Integrated Action Buttons: Auto-Orbit & Reset View */}
-          <div className="mt-2.5 pt-2.5 border-t border-slate-700/60 flex items-center justify-between gap-2">
+          <div className="mt-2 pt-2 border-t border-slate-700/60 flex items-center justify-between gap-1.5">
             <button
               type="button"
               onClick={() => setAutoRotate((prev) => !prev)}
-              className="flex-1 py-1.5 px-2.5 rounded-lg text-xs font-medium bg-slate-800/80 hover:bg-slate-700 text-slate-200 border border-slate-700/80 transition flex items-center justify-center gap-1.5 cursor-pointer"
+              className="flex-1 py-1 px-2 rounded-lg text-[11px] font-medium bg-slate-800/80 hover:bg-slate-700 text-slate-200 border border-slate-700/80 transition flex items-center justify-center gap-1.5 cursor-pointer"
             >
               <span
                 className={`w-2 h-2 rounded-full transition-colors ${
@@ -1474,7 +1474,7 @@ export const LightconeCanvas3D: React.FC<LightconeCanvas3DProps> = ({
             <button
               type="button"
               onClick={resetTrajectoryCamera}
-              className="py-1.5 px-3 rounded-lg text-xs font-medium bg-slate-800/80 hover:bg-slate-700 text-slate-200 border border-slate-700/80 transition cursor-pointer"
+              className="py-1 px-2.5 rounded-lg text-[11px] font-medium bg-slate-800/80 hover:bg-slate-700 text-slate-200 border border-slate-700/80 transition cursor-pointer"
               title="Reset camera view to center merger tree"
             >
               Reset View
@@ -1484,7 +1484,7 @@ export const LightconeCanvas3D: React.FC<LightconeCanvas3DProps> = ({
 
         {/* Secondary View Presets & 3D Controls Pill */}
         <div className="flex items-center gap-1.5 pointer-events-auto">
-          <div className="flex items-center bg-slate-900/80 border border-slate-700/60 rounded-xl p-1 shadow-lg backdrop-blur text-xs">
+          <div className="flex items-center bg-slate-900/80 border border-slate-700/60 rounded-lg p-0.5 shadow-lg backdrop-blur text-[11px]">
             <button
               onClick={() => setPresetView('front')}
               className="px-2 py-0.5 rounded hover:bg-slate-800 text-slate-300 hover:text-cyan-300 font-medium transition-colors cursor-pointer"

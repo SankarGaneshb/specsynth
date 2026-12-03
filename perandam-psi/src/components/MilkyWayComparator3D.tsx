@@ -919,27 +919,27 @@ export const MilkyWayComparator3D: React.FC<MilkyWayComparator3DProps> = ({
   return (
     <div ref={containerRef} className="w-full h-full relative flex flex-col bg-cosmos-950 overflow-hidden font-sans select-none">
       {/* Top Header Navigation Bar */}
-      <div className="h-14 bg-cosmos-900/95 border-b border-cosmos-800 px-4 flex items-center justify-between z-20 backdrop-blur">
-        <div className="flex items-center space-x-3">
+      <div className="min-h-11 py-1 bg-cosmos-900/95 border-b border-cosmos-800 px-3 flex flex-wrap items-center justify-between gap-2 z-20 backdrop-blur">
+        <div className="flex items-center space-x-2.5">
           <div className="flex items-center space-x-2">
-            <span className="text-lg font-black bg-gradient-to-r from-indigo-400 via-cyan-400 to-amber-300 bg-clip-text text-transparent">
+            <span className="text-base font-black bg-gradient-to-r from-indigo-400 via-cyan-400 to-amber-300 bg-clip-text text-transparent">
               Perandam Ψ Galaxy Stage
             </span>
-            <span className="text-[10px] px-2 py-0.5 rounded-full bg-indigo-950/90 border border-indigo-700/70 text-indigo-300 font-semibold uppercase tracking-wider">
-              3D Stage ({slots.length} / {maxSlots})
+            <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-indigo-950/90 border border-indigo-700/70 text-indigo-300 font-semibold uppercase tracking-wider">
+              3D Stage ({slots.length}/{maxSlots})
             </span>
           </div>
-          <div className="hidden xl:flex items-center text-xs text-slate-400 pl-3 border-l border-cosmos-800">
-            <span className="text-cyan-300/90 font-mono text-[11px] bg-cyan-950/70 px-2 py-0.5 rounded border border-cyan-700/50" title="Comparative 3D stage inspecting active records alongside structural baselines">
+          <div className="hidden 2xl:flex items-center text-[11px] text-slate-400 pl-2.5 border-l border-cosmos-800">
+            <span className="text-cyan-300/90 font-mono text-[10px] bg-cyan-950/70 px-2 py-0.5 rounded border border-cyan-700/50" title="Comparative 3D stage inspecting active records alongside structural baselines">
               3D GALAXY COMPARATOR · Active Stage vs Reference
             </span>
           </div>
         </div>
 
         {/* Center Controls & Camera Presets */}
-        <div className="flex items-center space-x-2">
+        <div className="flex items-center space-x-1.5 text-[11px]">
           {/* Synchronized View Presets */}
-          <div className="flex items-center bg-cosmos-950/80 border border-cosmos-700/80 rounded-lg p-1 text-xs">
+          <div className="flex items-center bg-cosmos-950/80 border border-cosmos-700/80 rounded-lg p-0.5 text-[11px]">
             <button
               onClick={() => setCameraPreset('front')}
               className="px-2.5 py-1 rounded bg-indigo-950/80 hover:bg-cosmos-800 text-indigo-200 hover:text-cyan-300 font-semibold transition-colors"
@@ -1034,7 +1034,7 @@ export const MilkyWayComparator3D: React.FC<MilkyWayComparator3DProps> = ({
       </div>
 
       {/* Active Galaxy Slots Tray */}
-      <div className="h-10 bg-cosmos-950/95 border-b border-cosmos-800/80 px-4 flex items-center justify-between text-xs overflow-x-auto gap-3 backdrop-blur z-20">
+      <div className="h-9 bg-cosmos-950/95 border-b border-cosmos-800/80 px-3 flex items-center justify-between text-[11px] overflow-x-auto gap-2 backdrop-blur z-20">
         <div className="flex items-center space-x-2 flex-nowrap">
           <span className="text-slate-400 font-semibold text-[11px] uppercase tracking-wider hidden sm:inline mr-1">
             Stage Slots:
@@ -1157,11 +1157,11 @@ export const MilkyWayComparator3D: React.FC<MilkyWayComparator3DProps> = ({
         className={`transition-all duration-300 ease-in-out bg-cosmos-900/95 flex flex-col z-20 backdrop-blur overflow-hidden ${
           isSheetCollapsed
             ? 'h-0 min-h-0 border-t-0 p-0 pointer-events-none opacity-0'
-            : 'h-64 min-h-[256px] border-t border-cosmos-800 px-3 pt-2.5 pb-2 opacity-100'
+            : 'h-48 min-h-[192px] border-t border-cosmos-800 px-3 pt-2 pb-1.5 opacity-100'
         }`}
       >
         {/* Tab Header with Unified Hide Comparison Matrix Button */}
-        <div className="flex items-center justify-between pb-2 border-b border-cosmos-800 text-xs flex-shrink-0">
+        <div className="flex items-center justify-between pb-1.5 border-b border-cosmos-800 text-[11px] flex-shrink-0">
           <div className="flex items-center space-x-4">
             <button
               onClick={() => {

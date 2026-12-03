@@ -462,7 +462,7 @@ print("[OK] In-browser and Python numerical parity verified.")
 
   if (isCollapsed) {
     return (
-      <aside className="w-12 h-[calc(100vh-3.5rem)] bg-cosmos-950/95 border-l border-cosmos-800/80 backdrop-blur-xl flex flex-col items-center py-3 justify-between z-20 shadow-xl transition-all duration-300 select-none">
+      <aside className="w-12 h-full min-h-0 bg-cosmos-950/95 border-l border-cosmos-800/80 backdrop-blur-xl flex flex-col items-center py-3 justify-between z-20 shadow-xl transition-all duration-300 select-none">
         {/* Top: Expand Toggle & ID */}
         <div className="flex flex-col items-center space-y-2">
           <button
@@ -523,7 +523,7 @@ print("[OK] In-browser and Python numerical parity verified.")
   }
 
   return (
-    <aside className="w-full sm:w-[500px] h-[calc(100vh-3.5rem)] bg-cosmos-900/95 border-l border-cosmos-700/80 backdrop-blur-xl flex flex-col z-20 shadow-2xl overflow-hidden transition-all duration-300">
+    <aside className="w-full sm:w-[500px] h-full min-h-0 bg-cosmos-900/95 border-l border-cosmos-700/80 backdrop-blur-xl flex flex-col z-20 shadow-2xl overflow-hidden transition-all duration-300">
       {/* Top Header: Scientific Metadata & QA Status (Compact single-line) */}
       <div className="py-2.5 px-3.5 border-b border-cosmos-800 flex items-center justify-between bg-cosmos-950/70">
         <div className="flex items-center space-x-2 min-w-0 flex-wrap gap-y-1">
@@ -737,7 +737,8 @@ print("[OK] In-browser and Python numerical parity verified.")
       </div>
 
       {/* Main Scientific Visualization Panel (Dominant View) */}
-      <div className="p-2.5 flex-1 overflow-y-auto space-y-2.5 scrollbar-thin scrollbar-thumb-cosmos-800">
+      {/* Scrollable Scientific Content */}
+      <div className="p-2.5 flex-1 min-h-0 overflow-y-auto space-y-2.5 scrollbar-thin scrollbar-thumb-cosmos-800">
         {/* On Plot Tabs: Slim Alert Strip with clear legible fonts */}
         {activeTab !== 'discovery' && galaxy.discovery_profile && (
           <div className="flex items-center justify-between px-3 py-1.5 bg-purple-950/40 border border-purple-800/50 rounded-lg text-xs shadow-sm">
@@ -951,70 +952,70 @@ print("[OK] In-browser and Python numerical parity verified.")
             </div>
           </div>
         </div>
+      </div>
 
-        {/* Supporting Interactive Controls Deck: 2-Column Compact Grid with Larger Fonts */}
-        <div className="p-3 bg-cosmos-950/70 border border-cosmos-800 rounded-xl space-y-2 shadow-sm">
-          <div className="flex items-center justify-between flex-wrap gap-1">
-            <div className="flex items-center space-x-2 text-xs font-bold text-slate-200">
-              <Sliders className="w-3.5 h-3.5 text-amber-400" />
-              <span>Forward-Modeling Parameters</span>
-              {isConnected && (
-                <span className="text-[10px] font-mono font-medium px-2 py-0.5 rounded bg-emerald-950/70 border border-emerald-600/60 text-emerald-300 flex items-center space-x-1 shadow-sm">
-                  <Activity className={`w-3 h-3 text-emerald-400 ${isRecalculating ? 'animate-spin' : ''}`} />
-                  <span>
-                    {isRecalculating
-                      ? 'SpecSynth Contraction...'
-                      : activeLatencyMs !== null
-                      ? `SpecSynth Engine: ${activeLatencyMs}ms`
-                      : 'SpecSynth Engine Ready'}
-                  </span>
+      {/* Docked Interactive Controls Deck: Always visible at bottom of Inspector */}
+      <div className="flex-shrink-0 px-3 py-2.5 bg-cosmos-950/90 border-t border-cosmos-800 space-y-1.5 shadow-inner">
+        <div className="flex items-center justify-between flex-wrap gap-1">
+          <div className="flex items-center space-x-2 text-xs font-bold text-slate-200">
+            <Sliders className="w-3.5 h-3.5 text-amber-400" />
+            <span>Forward-Modeling Parameters</span>
+            {isConnected && (
+              <span className="text-[10px] font-mono font-medium px-2 py-0.5 rounded bg-emerald-950/70 border border-emerald-600/60 text-emerald-300 flex items-center space-x-1 shadow-sm">
+                <Activity className={`w-3 h-3 text-emerald-400 ${isRecalculating ? 'animate-spin' : ''}`} />
+                <span>
+                  {isRecalculating
+                    ? 'SpecSynth Contraction...'
+                    : activeLatencyMs !== null
+                    ? `SpecSynth Engine: ${activeLatencyMs}ms`
+                    : 'SpecSynth Engine Ready'}
                 </span>
-              )}
-            </div>
-            {(isZEdited || isAvEdited) && (
-              <button
-                onClick={handleResetSliders}
-                className="text-[11px] text-amber-400 hover:text-amber-300 underline font-medium cursor-pointer"
-              >
-                Reset to Origin
-              </button>
+              </span>
             )}
           </div>
+          {(isZEdited || isAvEdited) && (
+            <button
+              onClick={handleResetSliders}
+              className="text-[11px] text-amber-400 hover:text-amber-300 underline font-medium cursor-pointer"
+            >
+              Reset to Origin
+            </button>
+          )}
+        </div>
 
-          <div className="grid grid-cols-2 gap-3.5">
-            {/* Redshift Slider */}
-            <div>
-              <div className="flex justify-between text-xs text-slate-300 mb-1 font-medium">
-                <span>Redshift (z)</span>
-                <span className="font-mono font-bold text-amber-300">z = {currentZ.toFixed(2)}</span>
-              </div>
-              <input
-                type="range"
-                min="0.1"
-                max="10.0"
-                step="0.05"
-                value={currentZ}
-                onChange={(e) => handleSliderChange(parseFloat(e.target.value), null)}
-                className="w-full h-2 bg-cosmos-800 rounded-lg appearance-none cursor-pointer accent-amber-400"
-              />
+        <div className="grid grid-cols-2 gap-3.5">
+          {/* Redshift Slider */}
+          <div>
+            <div className="flex justify-between text-xs text-slate-300 mb-1 font-medium">
+              <span>Redshift (z)</span>
+              <span className="font-mono font-bold text-amber-300">z = {currentZ.toFixed(2)}</span>
             </div>
+            <input
+              type="range"
+              min="0.1"
+              max="10.0"
+              step="0.05"
+              value={currentZ}
+              onChange={(e) => handleSliderChange(parseFloat(e.target.value), null)}
+              className="w-full h-2 bg-cosmos-800 rounded-lg appearance-none cursor-pointer accent-amber-400"
+            />
+          </div>
 
-            {/* Dust Av Slider */}
-            <div>
-              <div className="flex justify-between text-xs text-slate-300 mb-1 font-medium">
-                <span>Dust (Av)</span>
-                <span className="font-mono font-bold text-rose-300">{currentAv.toFixed(2)} mag</span>
-              </div>
-              <input
-                type="range"
-                min="0.0"
-                max="3.0"
-                step="0.05"
-                value={currentAv}
-                onChange={(e) => handleSliderChange(null, parseFloat(e.target.value))}
-                className="w-full h-2 bg-cosmos-800 rounded-lg appearance-none cursor-pointer accent-rose-400"
-              />
+          {/* Dust Av Slider */}
+          <div>
+            <div className="flex justify-between text-xs text-slate-300 mb-1 font-medium">
+              <span>Dust (Av)</span>
+              <span className="font-mono font-bold text-rose-300">{currentAv.toFixed(2)} mag</span>
             </div>
+            <input
+              type="range"
+              min="0.0"
+              max="3.0"
+              step="0.05"
+              value={currentAv}
+              onChange={(e) => handleSliderChange(null, parseFloat(e.target.value))}
+              className="w-full h-2 bg-cosmos-800 rounded-lg appearance-none cursor-pointer accent-rose-400"
+            />
           </div>
         </div>
       </div>

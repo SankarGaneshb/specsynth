@@ -65,11 +65,11 @@ export const CosmicTimeScrubber: React.FC<CosmicTimeScrubberProps> = ({
   }, [isPlaying, currentRedshift, minZ, maxZ, onRedshiftChange]);
 
   return (
-    <div className="absolute bottom-4 left-1/2 transform -translate-x-1/2 z-20 w-[94%] max-w-4xl bg-cosmos-950/95 border border-cosmos-700/80 rounded-2xl shadow-2xl backdrop-blur-md text-xs text-slate-200 transition-all select-none">
+    <div className="absolute bottom-3 left-1/2 transform -translate-x-1/2 z-20 w-[92%] max-w-2xl bg-cosmos-950/95 border border-cosmos-700/80 rounded-xl shadow-2xl backdrop-blur-md text-[11px] text-slate-200 transition-all select-none">
       {/* Header Bar */}
-      <div className="flex items-center justify-between px-4 py-2 border-b border-cosmos-800/80">
+      <div className="flex items-center justify-between px-3 py-1.5 border-b border-cosmos-800/80">
         <div className="flex items-center space-x-2">
-          <Clock className="w-4 h-4 text-cyan-400" />
+          <Clock className="w-3.5 h-3.5 text-cyan-400" />
           <span className="font-semibold text-cyan-300">Cosmic Time Scrubber</span>
           <span className="text-[10px] px-1.5 py-0.5 rounded bg-cyan-950/80 border border-cyan-800/60 text-cyan-300 font-mono">
             Flat ΛCDM FLRW
@@ -77,7 +77,7 @@ export const CosmicTimeScrubber: React.FC<CosmicTimeScrubberProps> = ({
         </div>
 
         {/* Quick Readout */}
-        <div className="flex items-center space-x-3 text-xs font-mono">
+        <div className="flex items-center space-x-3 text-[11px] font-mono">
           <div>
             <span className="text-slate-500">Redshift: </span>
             <span className="font-bold text-amber-300">z = {currentRedshift.toFixed(2)}</span>
