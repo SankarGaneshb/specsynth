@@ -1,6 +1,6 @@
 {
   "baseline_sha": "8e36648d7bad3959cdd8ed32c0232f0370fec461",
-  "tested_commit_sha": "0e78bee74ca53bc08311577a30325baba2d88b35",
+  "tested_commit_sha": "2583e7a33fd3b753caa7963f39a3c0c333f031df",
   "tested_branch": "main",
   "is_shallow_clone": false,
   "status": "CONFORMANT",
@@ -110,8 +110,8 @@
     {
       "file_path": "specsynth/contracts/mcp.py",
       "change_type": "M",
-      "lines_added": 220,
-      "lines_deleted": 4,
+      "lines_added": 247,
+      "lines_deleted": 9,
       "milestone": "P0,#18",
       "issue": "#14,#18",
       "feature": "Canonical MCP Tool Schemas and M8ven annotations (v1.0.0)"
@@ -128,7 +128,7 @@
     {
       "file_path": "specsynth/contracts/result.py",
       "change_type": "A",
-      "lines_added": 1021,
+      "lines_added": 1095,
       "lines_deleted": 0,
       "milestone": "P5",
       "issue": "#35",
@@ -164,7 +164,7 @@
     {
       "file_path": "specsynth/governance/__init__.py",
       "change_type": "A",
-      "lines_added": 28,
+      "lines_added": 38,
       "lines_deleted": 0,
       "milestone": "P6",
       "issue": "#29",
@@ -173,7 +173,7 @@
     {
       "file_path": "specsynth/governance/baseline_verifier.py",
       "change_type": "A",
-      "lines_added": 421,
+      "lines_added": 668,
       "lines_deleted": 0,
       "milestone": "P6",
       "issue": "#29",
@@ -182,8 +182,8 @@
     {
       "file_path": "specsynth/mcp/bridge.py",
       "change_type": "M",
-      "lines_added": 82,
-      "lines_deleted": 3,
+      "lines_added": 125,
+      "lines_deleted": 11,
       "milestone": "P4",
       "issue": "#18",
       "feature": "Local HTTP/JSON-RPC bridge server for frontend and Node.js parity"
@@ -191,8 +191,8 @@
     {
       "file_path": "specsynth/mcp/server.py",
       "change_type": "M",
-      "lines_added": 706,
-      "lines_deleted": 120,
+      "lines_added": 888,
+      "lines_deleted": 122,
       "milestone": "P4",
       "issue": "#18",
       "feature": "Canonical Model Context Protocol (MCP) server implementation"
@@ -250,9 +250,10 @@
     "python_version": "3.13.1",
     "git_available": true
   },
-  "timestamp_utc": "2026-12-03T11:25:30Z",
+  "timestamp_utc": "2026-12-03T13:40:56Z",
+  "mode": "historical",
   "evidence_lineage": {
-    "tested_implementation_commit": "0e78bee74ca53bc08311577a30325baba2d88b35",
+    "tested_implementation_commit": "2583e7a33fd3b753caa7963f39a3c0c333f031df",
     "baseline_commit": "8e36648d7bad3959cdd8ed32c0232f0370fec461",
     "lineage_note": "tested_commit_sha identifies the exact implementation commit audited against the frozen P0 baseline. If a subsequent chore(evidence) commit records updated report JSONs without altering source files, that evidence commit's parent is tested_commit_sha."
   }

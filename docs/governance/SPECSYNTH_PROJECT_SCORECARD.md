@@ -240,3 +240,28 @@ Issue #33 is now the concise parent governance issue. The detailed implementatio
 **Coordination rule:** #35 defines the canonical result-level semantics; #36 establishes trust authority; #37 and #38 implement source verification and non-promoting semantics; #39 applies truthful semantics in the integrated PerandamΨ UI; #40 validates end-to-end parity. #33 coordinates the overall objective and independent acceptance. Child issues are not considered complete merely because the parent is updated.
 
 No delivery or scientific-validation status is advanced by issue reorganisation. All gates remain evidence-based.
+
+---
+
+## 14. Review update — 2026-12-03 (Issues #33, #35–#42)
+
+**Reference commits:**
+- `9c4012f` / `b329a27`: Canonical `ScientificResultContract` and fail-closed provenance across Python/Node MCP, bridge, and PerandamΨ UI (Refs #33, #35–#41).
+- `2583e7a` (+ ancestry hardening): Separation of forward-development baseline (`FORWARD_BASELINE_SHA = b329a27`) from historical P0 audit (`8e36648`), with `--require-base-ancestor` main-branch enforcement (Refs #42).
+
+**CI & external review evidence (CI Run #142 on `2583e7a`):**
+- Python 3.10, 3.11, 3.12, 3.13: `351 passed, 5 skipped, 0 failed`.
+- PerandamΨ frontend unit, build, and Playwright E2E/LoAF gates: `PASS` (FCP 404 ms, LCP 404 ms, CLS 0.0202, Max LoAF 128 ms, Main-thread blocking 30 ms).
+- Forward baseline verifier: `FORWARD_VERIFIED` (2 governance core files changed relative to `b329a27`).
+- External review disposition: **PASS — Major governance objective achieved**, with one hardening recommendation (explicit main-branch Git ancestry check), implemented and regression-tested.
+
+### Updated gate & dimension posture
+
+| Gate / Dimension | 2026-12-03 posture | Evidence & remaining work |
+|---|---|---|
+| **G1 — Data authenticity** | **Software controls implemented & tested (E3); independent manifest-authority sign-off pending** | Immutable trust root, fail-closed HDF5 verification, and non-promoting semantics (`#36`–`#38`) are implemented and tested in CI Run #142. |
+| **G4 — Interface integrity** | **Software controls implemented & tested (E3)** | Canonical `ScientificResultContract` (`#35`), evidence-only `ProvenanceModal.tsx` (`#39`), and Python/Node MCP/API/export parity (`#40`) are implemented and passing CI. |
+| **G2 — Scientific correctness** | **Partial (E3 for bounded checks; E4 pending)** | Requires the 4-workflow claim-to-reference validation matrix (see [`docs/governance/claim_validation_matrix.md`](claim_validation_matrix.md)). |
+| **G3 — Reproducibility** | **Partial** | Requires clean-environment end-to-end reproduction record from immutable inputs through exports. |
+| **G5 — Independent review** | **Not established** | External engineering/governance review of CI Run #142 passed; independent astrophysical domain review of the bounded 4-workflow package remains next. |
+| **G6 — Release readiness** | **Not ready to claim E4 scientific validation** | Software engineering & governance gates are green; scientific validation (G2/G3) and external domain review (G5) remain open. |

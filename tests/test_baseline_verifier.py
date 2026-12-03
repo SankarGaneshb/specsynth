@@ -271,6 +271,7 @@ def test_cli_forward_and_historical_modes(tmp_path):
     assert fwd_data["mode"] == "forward"
     assert fwd_data["status"] == "FORWARD_VERIFIED"
     assert fwd_data["passed"] is True
+    assert fwd_data["base_is_ancestor"] is True
     assert fwd_data["configured_forward_baseline_sha"] == FORWARD_BASELINE_SHA
     assert fwd_data["historical_reference"]["p0_baseline_sha"] == P0_BASELINE_SHA
 
@@ -285,3 +286,119 @@ def test_cli_forward_and_historical_modes(tmp_path):
     assert hist_data["mode"] == "historical"
     assert hist_data["status"] == "CONFORMANT"
     assert hist_data["baseline_sha"] == P0_BASELINE_SHA
+
+
+def test_forward_mode_diverged_baseline_fails_closed_when_ancestry_required(tmp_path):
+    """Issue #42 review: Main-branch verification must fail closed if forward baseline is not an ancestor of target."""
+    import subprocess
+    import sys
+
+    def git(*args: str) -> str:
+        proc = subprocess.run(
+            ["git", *args],
+            cwd=str(tmp_path),
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        return proc.stdout.strip()
+
+    git("init")
+    git("config", "user.email", "ci@specsynth.org")
+    git("config", "user.name", "Specsynth CI")
+
+    (tmp_path / "specsynth").mkdir()
+    (tmp_path / "specsynth" / "core.py").write_text("x = 1\n", encoding="utf-8")
+    git("add", ".")
+    git("commit", "-m", "common ancestor")
+    common_sha = git("rev-parse", "HEAD")
+
+    # Branch A: configured forward baseline
+    git("checkout", "-b", "baseline-branch")
+    (tmp_path / "specsynth" / "baseline_only.py").write_text("b = 1\n", encoding="utf-8")
+    git("add", ".")
+    git("commit", "-m", "forward baseline")
+    forward_sha = git("rev-parse", "HEAD")
+
+    # Branch B: diverged target branch sharing common_sha
+    git("checkout", common_sha)
+    git("checkout", "-b", "diverged-main")
+    (tmp_path / "specsynth" / "main_only.py").write_text("m = 1\n", encoding="utf-8")
+    git("add", ".")
+    git("commit", "-m", "diverged main")
+    diverged_sha = git("rev-parse", "HEAD")
+
+    # PR-style merge-base mode (require_base_ancestor=False) still compares from common_sha
+    pr_res = verify_forward_baseline(
+        repo_path=tmp_path,
+        base_ref=forward_sha,
+        target_ref=diverged_sha,
+        use_merge_base=True,
+        require_base_ancestor=False,
+        strict=True,
+    )
+    assert pr_res.status == "FORWARD_VERIFIED"
+    assert pr_res.passed is True
+    assert pr_res.base_is_ancestor is False
+    assert pr_res.comparison_base_sha == common_sha
+
+    # Main-branch ancestry check (require_base_ancestor=True) fails closed
+    non_strict = verify_forward_baseline(
+        repo_path=tmp_path,
+        base_ref=forward_sha,
+        target_ref=diverged_sha,
+        use_merge_base=True,
+        require_base_ancestor=True,
+        strict=False,
+    )
+    assert non_strict.status == "ANCESTRY_ERROR"
+    assert non_strict.passed is False
+    assert non_strict.base_is_ancestor is False
+
+    from specsynth.governance import BaselineVerificationError
+
+    with pytest.raises(BaselineVerificationError, match="not an ancestor"):
+        verify_forward_baseline(
+            repo_path=tmp_path,
+            base_ref=forward_sha,
+            target_ref=diverged_sha,
+            use_merge_base=True,
+            require_base_ancestor=True,
+            strict=True,
+        )
+
+    # CLI also exits non-zero when --require-base-ancestor fails
+    repo_root = Path(__file__).resolve().parents[1]
+    cli_path = repo_root / "scripts" / "verify_frozen_baseline.py"
+    ok_res = verify_forward_baseline(
+        repo_path=tmp_path,
+        base_ref=common_sha,
+        target_ref=diverged_sha,
+        use_merge_base=True,
+        require_base_ancestor=True,
+        strict=True,
+    )
+    assert ok_res.status == "FORWARD_VERIFIED"
+    assert ok_res.passed is True
+    assert ok_res.base_is_ancestor is True
+
+    proc = subprocess.run(
+        [
+            sys.executable,
+            str(cli_path),
+            "--mode",
+            "forward",
+            "--base",
+            FORWARD_BASELINE_SHA,
+            "--target",
+            "HEAD",
+            "--require-base-ancestor",
+            "--strict",
+            "--output",
+            str(tmp_path / "cli_ancestry.json"),
+        ],
+        cwd=str(repo_root),
+        capture_output=True,
+        text=True,
+    )
+    assert proc.returncode == 0, proc.stderr

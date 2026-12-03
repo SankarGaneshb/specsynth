@@ -43,7 +43,7 @@ jobs:
         if [ "${{ github.event_name }}" = "pull_request" ] && [ -n "${{ github.event.pull_request.base.sha }}" ]; then
           python scripts/verify_frozen_baseline.py --mode forward --base "${{ github.event.pull_request.base.sha }}" --target HEAD --strict --output baseline_verification_report.json
         else
-          python scripts/verify_frozen_baseline.py --mode forward --target HEAD --strict --output baseline_verification_report.json
+          python scripts/verify_frozen_baseline.py --mode forward --target HEAD --require-base-ancestor --strict --output baseline_verification_report.json
         fi
 
     - name: Archive Forward Baseline Verification Evidence

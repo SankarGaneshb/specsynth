@@ -104,11 +104,13 @@ def _run_forward_mode(args: argparse.Namespace) -> int:
         base_ref=base_ref,
         target_ref=args.target,
         use_merge_base=not args.no_merge_base,
+        require_base_ancestor=args.require_base_ancestor,
         strict=args.strict,
     )
 
     print(f"Target Commit   : {res.target_commit_sha[:12]} ({res.tested_branch})")
     print(f"Comparison Base : {res.comparison_base_sha[:12]} (merge-base={'ON' if res.used_merge_base else 'OFF'})")
+    print(f"Base Ancestor   : {'YES' if res.base_is_ancestor else 'NO'}")
     print(f"Shallow Clone   : {'YES (Fail-closed history check)' if res.is_shallow_clone else 'NO (Full history available)'}")
     print("-" * 80)
     print(f"Core Files Changed     : {len(res.changed_core_files)}")
@@ -163,6 +165,11 @@ def main() -> int:
         "--no-merge-base",
         action="store_true",
         help="Compare directly against --base instead of git merge-base in --mode forward",
+    )
+    parser.add_argument(
+        "--require-base-ancestor",
+        action="store_true",
+        help="Fail closed in --mode forward if --base is not an ancestor of --target (for main-branch verification)",
     )
     parser.add_argument(
         "--output",

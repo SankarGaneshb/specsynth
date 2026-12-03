@@ -22,8 +22,8 @@ Specsynth separates **historical frozen-scope auditing** from **ongoing forward-
 ### Mandatory Checks (CI)
 1. **Forward-Development Baseline Gate (`--mode forward --strict`)**:
    - On pull requests: compares `git merge-base <PR_BASE_SHA> HEAD` to `HEAD`.
-   - On `main` pushes: compares `git merge-base <FORWARD_BASELINE_SHA> HEAD` to `HEAD`.
-   - Fails closed (`exit 1`) on unresolvable/shallow history or Git errors.
+   - On `main` pushes: compares `FORWARD_BASELINE_SHA` to `HEAD` with `--require-base-ancestor`, explicitly verifying via `git merge-base --is-ancestor` that `FORWARD_BASELINE_SHA` is an ancestor of `HEAD` and failing closed if they have diverged.
+   - Fails closed (`exit 1`) on unresolvable/shallow history, diverged main-branch ancestry, or Git errors.
    - Legitimate core changes after the forward baseline are **not** rejected merely because they differ from `8e36648`.
 2. **Python Test & Validation Suite (`pytest -v`, `scripts/test_end_to_end_validation.py`)** across Python `3.10`, `3.11`, `3.12`, and `3.13`.
 3. **PerandamΨ Frontend Gates (`npm test`, `npm run build`, `npm run test:e2e`)** including Engine Heartbeat, `ScientificResultContract` export parity, and performance budgets.

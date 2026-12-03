@@ -252,6 +252,15 @@ def get_current_branch(repo_path: Path) -> str:
     return out if code == 0 else "UNKNOWN"
 
 
+def is_ancestor(repo_path: Path, ancestor_sha: str, descendant_sha: str) -> bool:
+    """Return True if ancestor_sha is an ancestor of descendant_sha."""
+    code, _, _ = _run_git_cmd(
+        ["merge-base", "--is-ancestor", ancestor_sha, descendant_sha],
+        repo_path,
+    )
+    return code == 0
+
+
 @dataclass
 class ForwardVerificationResult:
     """Structured report payload for forward-development baseline verification (Issue #42)."""
@@ -263,7 +272,7 @@ class ForwardVerificationResult:
     tested_branch: str
     is_shallow_clone: bool
     used_merge_base: bool
-    status: str  # "FORWARD_VERIFIED" | "SHALLOW_HISTORY_ERROR" | "NON_GIT_WORKSPACE"
+    status: str  # "FORWARD_VERIFIED" | "ANCESTRY_ERROR" | "SHALLOW_HISTORY_ERROR" | "NON_GIT_WORKSPACE"
     passed: bool
     changed_core_files: list[dict[str, Any]]
     external_plugin_files: list[str]
@@ -271,6 +280,7 @@ class ForwardVerificationResult:
     historical_reference: dict[str, str]
     diagnostic_summary: str
     environment: dict[str, Any]
+    base_is_ancestor: bool = True
     timestamp_utc: str = field(default_factory=lambda: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))
 
     def to_dict(self) -> dict[str, Any]:
@@ -337,6 +347,7 @@ def verify_forward_baseline(
     base_ref: str = FORWARD_BASELINE_SHA,
     target_ref: str = "HEAD",
     use_merge_base: bool = True,
+    require_base_ancestor: bool = False,
     strict: bool = True,
     include_working_tree: bool = True,
 ) -> ForwardVerificationResult:
@@ -414,6 +425,35 @@ def verify_forward_baseline(
             environment=env_info,
         )
 
+    ancestor_ok = is_ancestor(repo_path, resolved_base, resolved_target)
+    if require_base_ancestor and not ancestor_ok:
+        remediation_msg = (
+            f"ERROR: Forward baseline {resolved_base[:12]} is not an ancestor of target commit {resolved_target[:12]}. "
+            "Baseline and target have diverged; main-branch verification requires the configured forward baseline "
+            "to be an ancestor of the target commit."
+        )
+        if strict:
+            raise BaselineVerificationError(remediation_msg)
+        return ForwardVerificationResult(
+            mode="forward",
+            configured_forward_baseline_sha=FORWARD_BASELINE_SHA,
+            requested_base_ref=base_ref,
+            comparison_base_sha=resolved_base,
+            target_commit_sha=resolved_target,
+            tested_branch=branch,
+            is_shallow_clone=shallow,
+            used_merge_base=use_merge_base,
+            status="ANCESTRY_ERROR",
+            passed=False,
+            changed_core_files=[],
+            external_plugin_files=[],
+            other_changed_files=[],
+            historical_reference=historical_ref,
+            diagnostic_summary=remediation_msg,
+            environment=env_info,
+            base_is_ancestor=False,
+        )
+
     comparison_base = resolved_base
     if use_merge_base:
         mb_code, mb_out, mb_err = _run_git_cmd(["merge-base", resolved_base, resolved_target], repo_path)
@@ -473,6 +513,7 @@ def verify_forward_baseline(
         historical_reference=historical_ref,
         diagnostic_summary=summary,
         environment=env_info,
+        base_is_ancestor=ancestor_ok,
     )
 
 
