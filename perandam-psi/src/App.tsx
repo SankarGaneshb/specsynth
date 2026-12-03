@@ -92,7 +92,11 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     if (typeof document !== 'undefined') {
-      document.documentElement.style.fontSize = `${FONT_SCALE_ROOT_PX[fontScale]}px`;
+      if (fontScale === 'M') {
+        document.documentElement.style.removeProperty('font-size');
+      } else {
+        document.documentElement.style.fontSize = `${FONT_SCALE_ROOT_PX[fontScale]}px`;
+      }
     }
     if (typeof window !== 'undefined') {
       window.localStorage.setItem(FONT_SCALE_STORAGE_KEY, fontScale);
@@ -222,34 +226,32 @@ export const App: React.FC = () => {
   };
 
   return (
-    <div className="w-screen h-screen flex flex-row bg-cosmos-950 text-slate-100 overflow-hidden font-sans">
-      {/* Left Workbench Column: Navbar + Active Viewport */}
-      <div className="flex-1 min-w-0 h-full flex flex-col overflow-hidden">
-        {/* Top Navbar */}
-        <Navbar
-          nGalaxies={galaxies.length}
-          selectedId={selectedGalaxy?.id || null}
-          isConnected={isConnected}
-          colorMode={colorMode}
-          onChangeColorMode={setColorMode}
-          viewportMode={viewportMode}
-          onToggleViewportMode={() => handleViewportChange(viewportMode === 'twin' ? '2d' : 'twin')}
-          onChangeViewportMode={handleViewportChange}
-          onResetView={() => setResetTrigger((prev) => prev + 1)}
-          onSelectGalaxy={handleSelectById}
-          onOpenGuide={() => setIsGuideOpen(true)}
-          onOpenAudit={() => setIsAuditOpen(true)}
-          galaxies={galaxies}
-          discoveryMode={discoveryMode}
-          onToggleDiscoveryMode={() => setDiscoveryMode((prev) => !prev)}
-          datasetId={datasetId}
-          onSwitchDataset={handleSwitchDataset}
-          fontScale={fontScale}
-          onChangeFontScale={setFontScale}
-        />
+    <div className="w-screen h-screen relative flex flex-col bg-cosmos-950 text-slate-100 overflow-hidden font-sans">
+      {/* Top Navbar */}
+      <Navbar
+        nGalaxies={galaxies.length}
+        selectedId={selectedGalaxy?.id || null}
+        isConnected={isConnected}
+        colorMode={colorMode}
+        onChangeColorMode={setColorMode}
+        viewportMode={viewportMode}
+        onToggleViewportMode={() => handleViewportChange(viewportMode === 'twin' ? '2d' : 'twin')}
+        onChangeViewportMode={handleViewportChange}
+        onResetView={() => setResetTrigger((prev) => prev + 1)}
+        onSelectGalaxy={handleSelectById}
+        onOpenGuide={() => setIsGuideOpen(true)}
+        onOpenAudit={() => setIsAuditOpen(true)}
+        galaxies={galaxies}
+        discoveryMode={discoveryMode}
+        onToggleDiscoveryMode={() => setDiscoveryMode((prev) => !prev)}
+        datasetId={datasetId}
+        onSwitchDataset={handleSwitchDataset}
+        fontScale={fontScale}
+        onChangeFontScale={setFontScale}
+      />
 
-        {/* Main Sky & 3D Viewport Area: Persistent Viewports (Zero WebGL Context Churn once visited) */}
-        <div className="flex-1 min-h-0 relative flex overflow-hidden">
+      {/* Main Sky & 3D Viewport Area: Persistent Viewports (Zero WebGL Context Churn once visited) */}
+      <div className="flex-1 min-h-0 relative flex overflow-hidden">
           {/* 3D Galaxy Stage (Milky Way Comparator) */}
           {(visitedTwin || viewportMode === 'twin') && (selectedGalaxy || galaxies[0]) && (
             <div className={`flex-1 h-full relative ${viewportMode === 'twin' ? 'block' : 'hidden'}`}>
@@ -326,23 +328,24 @@ export const App: React.FC = () => {
             </div>
           </div>
         </div>
-      </div>
 
-      {/* Full-Height Right-Docked Galaxy Inspector (Top Corner to Bottom Corner) */}
+      {/* Full-Height Right-Docked Slide-Over Galaxy Inspector (Zero Layout Shift / CLS) */}
       {selectedGalaxy && viewportMode !== 'twin' && (
-        <Suspense fallback={null}>
-          <GalaxyInspector
-            galaxy={selectedGalaxy}
-            allGalaxies={galaxies}
-            filters={filters}
-            onClose={() => setSelectedGalaxy(null)}
-            onUpdateGalaxy={handleUpdateGalaxy}
-            onOpenGalaxyTwin={() => handleViewportChange('twin')}
-            externalZ={scrubberZ}
-            onExternalZChange={setScrubberZ}
-            isConnected={isConnected}
-          />
-        </Suspense>
+        <div className="fixed top-0 right-0 bottom-0 z-40 flex">
+          <Suspense fallback={null}>
+            <GalaxyInspector
+              galaxy={selectedGalaxy}
+              allGalaxies={galaxies}
+              filters={filters}
+              onClose={() => setSelectedGalaxy(null)}
+              onUpdateGalaxy={handleUpdateGalaxy}
+              onOpenGalaxyTwin={() => handleViewportChange('twin')}
+              externalZ={scrubberZ}
+              onExternalZChange={setScrubberZ}
+              isConnected={isConnected}
+            />
+          </Suspense>
+        </div>
       )}
 
       {/* Beginner & Student Guide Modal */}

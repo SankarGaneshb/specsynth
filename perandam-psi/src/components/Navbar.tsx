@@ -37,7 +37,7 @@ interface NavbarProps {
   onChangeFontScale: (scale: FontScale) => void;
 }
 
-export const Navbar: React.FC<NavbarProps> = ({
+export const Navbar: React.FC<NavbarProps> = React.memo(({
   nGalaxies,
   selectedId,
   isConnected,
@@ -63,7 +63,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   const anomalies = galaxies.filter((g) => g.sentry_status === 'ANOMALY');
   const standardGalaxies = galaxies.filter((g) => !g.discovery_profile && g.sentry_status !== 'ANOMALY');
   return (
-    <header className="bg-cosmos-900/95 backdrop-blur border-b border-cosmos-700/80 z-30 select-none">
+    <header className="bg-cosmos-900 border-b border-cosmos-700/80 z-30 select-none">
       {/* Row 1: Brand, Viewport Mode Switcher, Help/Font & Engine Status */}
       <div className="px-4 py-2 flex flex-wrap items-center justify-between gap-2">
         {/* Brand & Signature Mark */}
@@ -292,4 +292,4 @@ export const Navbar: React.FC<NavbarProps> = ({
       </div>
     </header>
   );
-};
+});
