@@ -331,10 +331,7 @@ def test_issue_40_end_to_end_api_mcp_parity(tmp_path):
     from specsynth.mcp.bridge import BridgeHTTPHandler
 
     def _zarr_put(grp, name: str, arr: np.ndarray) -> None:
-        if hasattr(grp, "create_dataset"):
-            grp.create_dataset(name, data=arr, overwrite=True)
-        else:
-            grp.create_array(name, data=arr)
+        grp[name] = arr
 
     # Build a small real Zarr store in tmp_path to exercise /api/audit and /api/inspect?base=...
     zbase = tmp_path / "zarr_smoke"
