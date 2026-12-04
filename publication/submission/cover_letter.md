@@ -1,4 +1,4 @@
-# Cover Letter (Draft — Author Review Required)
+# Cover Letter (Astronomy and Computing)
 
 **Date**: 2026-12-04  
 **To**: Editorial Office, *Astronomy and Computing* (Elsevier)  
@@ -10,7 +10,7 @@ Please find enclosed our Software Paper submission titled **"specsynth: Cloud-Na
 
 Wide-field cosmological surveys such as Rubin LSST, *Euclid*, and the Nancy Grace Roman Space Telescope require forward-modeling synthetic spectra and broadband photometry for $10^6$ to $10^9$ simulated galaxies. `specsynth` addresses the resulting intermediate storage explosion and memory bottlenecks by reformulating composite stellar population synthesis as a memory-bounded, out-of-core matrix-streaming pipeline built on chunked Zarr storage over `fsspec`, Dask task graphs, NumPy/OpenBLAS, and optional CuPy GPU contractions, with in-flight photon-counting filter projection.
 
-This manuscript is original, has not been published previously, and is not under consideration for publication elsewhere. `[AUTHOR TO CONFIRM: Note that an earlier JOSS-formatted draft exists in the repository under paper/paper.md, and an older LaTeX draft exists under manuscripts/astron_comput/, neither of which has been submitted to another journal; confirm prior to upload.]`
+This manuscript is original, has not been published previously, and is not currently under consideration for publication elsewhere.
 
 **Author Details**:
 - **Name**: B. Sankar Ganesh
