@@ -15,7 +15,7 @@ All declarations below are drafted from repository records and **must be reviewe
 This research did not receive any specific grant from funding agencies in the public, commercial, or not-for-profit sectors *(confirmed by author on 2026-12-04)*.
 
 ## 4. Declaration of Competing Interest
-`[AUTHOR TO CONFIRM]` — Draft statement: *"The author declares that they have no known competing financial interests or personal relationships that could have appeared to influence the work reported in this paper."*
+The author declares that they have no known competing financial interests or personal relationships that could have appeared to influence the work reported in this paper *(confirmed by author on 2026-12-04; all cloud and GPU benchmarks were executed independently using public free tiers)*.
 
 ## 5. Data and Code Availability
 - **Source Code**: `https://github.com/SankarGaneshb/specsynth` (release tag `v1.0.0`, commit `defc49bb6ea5d342c03058cb16944c3ada035aad`; no separate Zenodo DOI minted).

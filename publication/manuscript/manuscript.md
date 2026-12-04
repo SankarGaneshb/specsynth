@@ -111,7 +111,7 @@ Multi-worker strong/weak scaling up to 64 workers and cloud spot-cost estimates 
 
 ## Declaration of Competing Interest
 
-The author declares no known competing financial interests or personal relationships that could have appeared to influence the work reported in this paper *(to be confirmed by the author prior to submission)*.
+The author declares no known competing financial interests or personal relationships that could have appeared to influence the work reported in this paper.
 
 ## Declaration of Generative AI and AI-Assisted Technologies in the Writing Process
 

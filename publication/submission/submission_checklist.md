@@ -17,6 +17,6 @@
 - [x] **Formal Affiliation**: Confirmed as `"Independent Researcher"` by B. Sankar Ganesh (2026-12-04).
 - [x] **Contact Email**: `b.sankarganesh@gmail.com` added to `manuscript.md`, `cover_letter.md`, and `declarations.md`.
 - [x] **Funding**: Confirmed no external grant/funding received (`declarations.md`, 2026-12-04).
-- [ ] **Competing Interests**: Confirm standard no-competing-interest declaration in `declarations.md` and `manuscript.md`.
+- [x] **Competing Interests**: Confirmed no competing financial interests or personal relationships (`declarations.md` and `manuscript.md`, 2026-12-04).
 - [x] **Software Archive**: Confirmed GitHub repository + `v1.0.0` release tag only (no Zenodo DOI minted), and verify no duplicate submission to JOSS.
 - [ ] **Journal Portal Verification**: Verify current *Astronomy and Computing* Software Paper word limits, highlights count, and required metadata fields in the Elsevier Editorial Manager portal at upload time.
