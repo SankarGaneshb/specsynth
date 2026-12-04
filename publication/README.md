@@ -1,5 +1,7 @@
 # SpecSynth — *Astronomy and Computing* Submission Package
 
+**Manuscript Reference**: `ASCOM-D-26-00598` (*Astronomy and Computing*, submitted `2026-12-04`)
+
 This directory contains an isolated, independently auditable software-paper submission package for **SpecSynth**, targeting *Astronomy and Computing* (Elsevier, article type: **Software Paper**).
 
 > **Source Isolation Rule**: Existing scientific source files and manifests under [`paper/`](../paper/) and [`manuscripts/`](../manuscripts/) are **never** overwritten, moved, or silently edited from this workspace. All publication-specific revisions, audits, evidence registers, and export artifacts live strictly inside `publication/` on the `publication/astronomy-and-computing` branch.
@@ -17,10 +19,10 @@ This directory contains an isolated, independently auditable software-paper subm
 | [`evidence/benchmark_evidence.md`](evidence/benchmark_evidence.md) | Human-readable audit of all hardware, GPU, memory, and cluster benchmarks, distinguishing measured results from analytical projections. | Authoritative source |
 | [`evidence/validation_evidence.md`](evidence/validation_evidence.md) | Human-readable audit of numerical accuracy, cosmology, TNG-to-JWST, and cross-code validation (including skipped live checks). | Authoritative source |
 | [`evidence/reproducibility.md`](evidence/reproducibility.md) | Exact repository commit, release tag, environment, dependency versions, commands, and input/filter/data provenance. | Authoritative source |
-| [`submission/cover_letter.md`](submission/cover_letter.md) | Draft cover letter to the *Astronomy and Computing* editorial office (flags items requiring author confirmation). | Draft (author review) |
-| [`submission/highlights.md`](submission/highlights.md) | Draft Elsevier journal highlights (strictly $\le 85$ characters per bullet, including spaces). | Draft (author review) |
-| [`submission/declarations.md`](submission/declarations.md) | Draft declarations (CRediT authorship, funding, competing interests, data/code availability, generative AI disclosure). | Draft (author review) |
-| [`submission/submission_checklist.md`](submission/submission_checklist.md) | Pre-submission verification checklist tracking journal requirements and unresolved author confirmations. | Draft (author review) |
+| [`submission/cover_letter.md`](submission/cover_letter.md) | Cover letter to the *Astronomy and Computing* editorial office (`ASCOM-D-26-00598`). | Submitted (`ASCOM-D-26-00598`) |
+| [`submission/highlights.md`](submission/highlights.md) | Elsevier journal highlights (strictly $\le 85$ characters per bullet, including spaces). | Submitted (`ASCOM-D-26-00598`) |
+| [`submission/declarations.md`](submission/declarations.md) | Author-confirmed declarations (CRediT authorship, funding, competing interests, data/code availability, generative AI disclosure). | Submitted (`ASCOM-D-26-00598`) |
+| [`submission/submission_checklist.md`](submission/submission_checklist.md) | Submission verification checklist tracking journal requirements, author confirmations, and `ASCOM-D-26-00598` submission. | Submitted (`ASCOM-D-26-00598`) |
 | [`review/independent_review.md`](review/independent_review.md) | Scientific and engineering audit of physics formulas, complexity/memory bounds, storage reduction, and related-work comparisons. | Audit record |
 | [`review/issues_register.md`](review/issues_register.md) | Register of discrepancies, unsubstantiated/stale claims, and blocking issues identified during audit and their resolutions. | Audit record |
 | [`review/revision_history.md`](review/revision_history.md) | Chronological log of revisions and build/validation milestones tied to Git commits. | Audit record |

@@ -7,6 +7,7 @@ This document records the exact software version, commits, dependencies, command
 ## 1. Software & Repository Identifiers
 
 - **Repository**: `https://github.com/SankarGaneshb/specsynth`
+- **Manuscript Reference**: `ASCOM-D-26-00598` (*Astronomy and Computing*, submitted `2026-12-04`)
 - **Package Version**: `1.0.0` (Git tag `v1.0.0` at commit `defc49bb6ea5d342c03058cb16944c3ada035aad`)
 - **Submission Branch Base Commit (`main`)**: `b124c5d917977613f398acc3f81bdf22affe3a81`
 - **Archival Code DOI**: *None minted; software is referenced via the GitHub repository and `v1.0.0` release tag (`defc49bb6ea5d342c03058cb16944c3ada035aad`), as confirmed by the author on 2026-12-04.*

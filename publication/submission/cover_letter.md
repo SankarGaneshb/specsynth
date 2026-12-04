@@ -1,6 +1,7 @@
 # Cover Letter (Astronomy and Computing)
 
 **Date**: 2026-12-04  
+**Manuscript Number**: `ASCOM-D-26-00598`  
 **To**: Editorial Office, *Astronomy and Computing* (Elsevier)  
 **Subject**: Software Paper Submission — *specsynth: Cloud-Native Distributed Infrastructure for Survey-Scale Astrophysical Spectral Synthesis*
 

@@ -3,6 +3,7 @@
 **Author**: B. Sankar Ganesh ([ORCID: 0009-0006-1590-1356](https://orcid.org/0009-0006-1590-1356), `b.sankarganesh@gmail.com`)  
 **Affiliation**: Independent Researcher  
 **Target Journal**: *Astronomy and Computing* (Elsevier — Software Paper)  
+**Manuscript Number**: `ASCOM-D-26-00598`  
 **Software Version**: `v1.0.0` (`https://github.com/SankarGaneshb/specsynth`)
 
 ---

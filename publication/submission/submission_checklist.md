@@ -1,5 +1,7 @@
 # *Astronomy and Computing* Submission Checklist
 
+**Manuscript Reference**: `ASCOM-D-26-00598` (submitted `2026-12-04`)
+
 ## Package & Evidence Gates
 - [x] Isolated `publication/` workspace created on branch `publication/astronomy-and-computing`; `paper/` files untouched.
 - [x] `publication/README.md` documents structure, provenance, build workflow, and review gates.
@@ -19,4 +21,4 @@
 - [x] **Funding**: Confirmed no external grant/funding received (`declarations.md`, 2026-12-04).
 - [x] **Competing Interests**: Confirmed no competing financial interests or personal relationships (`declarations.md` and `manuscript.md`, 2026-12-04).
 - [x] **Software Archive**: Confirmed GitHub repository + `v1.0.0` release tag only (no Zenodo DOI minted), and verify no duplicate submission to JOSS.
-- [ ] **Journal Portal Verification**: Verify current *Astronomy and Computing* Software Paper word limits, highlights count, and required metadata fields in the Elsevier Editorial Manager portal at upload time.
+- [x] **Journal Portal Verification**: Verified *Astronomy and Computing* Software Paper submission requirements and submitted to the Elsevier Editorial Manager portal as `ASCOM-D-26-00598` (2026-12-04).

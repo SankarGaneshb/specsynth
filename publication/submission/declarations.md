@@ -1,6 +1,6 @@
-# Submission Declarations (Draft — Author Confirmation Required)
+# Submission Declarations (`ASCOM-D-26-00598`)
 
-All declarations below are drafted from repository records and **must be reviewed and confirmed by B. Sankar Ganesh** before submission to the *Astronomy and Computing* editorial portal.
+All declarations below were reviewed and confirmed by **B. Sankar Ganesh** for submission to *Astronomy and Computing* under manuscript reference **`ASCOM-D-26-00598`** (submitted `2026-12-04`).
 
 ---
 
