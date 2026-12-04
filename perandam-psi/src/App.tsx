@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, Suspense, lazy } from 'react';
+import React, { useState, useEffect, useRef, useCallback, startTransition, Suspense, lazy } from 'react';
 import { Navbar } from './components/Navbar';
 import { SkyCanvas } from './components/SkyCanvas';
 import { CosmicTimeScrubber } from './components/CosmicTimeScrubber';
@@ -107,49 +107,59 @@ export const App: React.FC = () => {
     let cancelled = false;
     activeDatasetReqRef.current = datasetId;
     setIsDatasetLoading(true);
-    // Yield one frame/task so initial shell paint (FCP/LCP) settles cleanly before parsing dataset JSON
-    const timer = setTimeout(() => {
-      if (cancelled) return;
-      loadDatasetManifest(datasetId)
-        .then((manifest) => {
-          if (cancelled || activeDatasetReqRef.current !== datasetId) return;
-          setFieldCenter(manifest.field_center || DEFAULT_FIELD_CENTER[datasetId]);
-          setFilters(manifest.filters || []);
-          setGalaxies([...customGalaxies, ...(manifest.galaxies || [])]);
-          setIsDatasetLoading(false);
-        })
-        .catch(() => {
-          if (!cancelled && activeDatasetReqRef.current === datasetId) {
-            setIsDatasetLoading(false);
-          }
-        });
-    }, 0);
+    // Yield until after initial paint so FCP/LCP settle cleanly before parsing the 10 MB dataset JSON
+    let rafId = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    rafId = requestAnimationFrame(() => {
+      timer = setTimeout(() => {
+        if (cancelled) return;
+        loadDatasetManifest(datasetId)
+          .then((manifest) => {
+            if (cancelled || activeDatasetReqRef.current !== datasetId) return;
+            startTransition(() => {
+              setFieldCenter(manifest.field_center || DEFAULT_FIELD_CENTER[datasetId]);
+              setFilters(manifest.filters || []);
+              setGalaxies([...customGalaxies, ...(manifest.galaxies || [])]);
+              setIsDatasetLoading(false);
+            });
+          })
+          .catch(() => {
+            if (!cancelled && activeDatasetReqRef.current === datasetId) {
+              setIsDatasetLoading(false);
+            }
+          });
+      }, 50);
+    });
     return () => {
       cancelled = true;
-      clearTimeout(timer);
+      cancelAnimationFrame(rafId);
+      if (timer !== undefined) clearTimeout(timer);
     };
   }, [datasetId]);
 
-  const handleViewportChange = (newMode: ViewportMode) => {
+  const handleViewportChange = useCallback((newMode: ViewportMode) => {
     if (newMode === '3d') setVisited3D(true);
     if (newMode === 'twin') setVisitedTwin(true);
-    if (newMode !== viewportMode) {
-      if (viewportMode !== 'twin') {
-        setPreviousViewportMode(viewportMode);
+    setViewportMode((prev) => {
+      if (newMode !== prev) {
+        if (prev !== 'twin') {
+          setPreviousViewportMode(prev);
+        }
+        return newMode;
       }
-      setViewportMode(newMode);
-    }
-  };
+      return prev;
+    });
+  }, []);
 
   // Switch active dataset (clear stale dataset galaxies immediately while next chunk loads)
-  const handleSwitchDataset = (newId: DatasetId) => {
+  const handleSwitchDataset = useCallback((newId: DatasetId) => {
     setDatasetId(newId);
     setFieldCenter(DEFAULT_FIELD_CENTER[newId]);
     setFilters([]);
     setGalaxies([...customGalaxies]);
     setSelectedGalaxy(null);
     setResetTrigger((prev) => prev + 1);
-  };
+  }, []);
 
   // Check connection to local SpecSynth HTTP bridge (localhost:8000)
   useEffect(() => {
@@ -182,12 +192,21 @@ export const App: React.FC = () => {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
 
-  const handleSelectGalaxy = (galaxy: Galaxy | null) => {
+  const handleSelectGalaxy = useCallback((galaxy: Galaxy | null) => {
     setSelectedGalaxy(galaxy);
     if (galaxy && typeof galaxy.redshift === 'number') {
       setScrubberZ(galaxy.redshift);
     }
-  };
+  }, []);
+
+  const handleToggleViewportMode = useCallback(() => {
+    handleViewportChange(viewportMode === 'twin' ? '2d' : 'twin');
+  }, [handleViewportChange, viewportMode]);
+
+  const handleResetView = useCallback(() => setResetTrigger((prev) => prev + 1), []);
+  const handleOpenGuide = useCallback(() => setIsGuideOpen(true), []);
+  const handleOpenAudit = useCallback(() => setIsAuditOpen(true), []);
+  const handleToggleDiscoveryMode = useCallback(() => setDiscoveryMode((prev) => !prev), []);
 
   const handleScrubberChange = (newZ: number) => {
     setScrubberZ(newZ);
@@ -213,17 +232,17 @@ export const App: React.FC = () => {
     }
   };
 
-  const handleSelectById = (id: string) => {
+  const handleSelectById = useCallback((id: string) => {
     const found = galaxies.find((g) => g.id === id);
     if (found) {
       handleSelectGalaxy(found);
     }
-  };
+  }, [galaxies, handleSelectGalaxy]);
 
-  const handleUpdateGalaxy = (updated: Galaxy) => {
+  const handleUpdateGalaxy = useCallback((updated: Galaxy) => {
     setGalaxies((prev) => prev.map((g) => (g.id === updated.id ? updated : g)));
     setSelectedGalaxy(updated);
-  };
+  }, []);
 
   return (
     <div className="w-screen h-screen relative flex flex-col bg-cosmos-950 text-slate-100 overflow-hidden font-sans">
@@ -235,15 +254,15 @@ export const App: React.FC = () => {
         colorMode={colorMode}
         onChangeColorMode={setColorMode}
         viewportMode={viewportMode}
-        onToggleViewportMode={() => handleViewportChange(viewportMode === 'twin' ? '2d' : 'twin')}
+        onToggleViewportMode={handleToggleViewportMode}
         onChangeViewportMode={handleViewportChange}
-        onResetView={() => setResetTrigger((prev) => prev + 1)}
+        onResetView={handleResetView}
         onSelectGalaxy={handleSelectById}
-        onOpenGuide={() => setIsGuideOpen(true)}
-        onOpenAudit={() => setIsAuditOpen(true)}
+        onOpenGuide={handleOpenGuide}
+        onOpenAudit={handleOpenAudit}
         galaxies={galaxies}
         discoveryMode={discoveryMode}
-        onToggleDiscoveryMode={() => setDiscoveryMode((prev) => !prev)}
+        onToggleDiscoveryMode={handleToggleDiscoveryMode}
         datasetId={datasetId}
         onSwitchDataset={handleSwitchDataset}
         fontScale={fontScale}
@@ -312,7 +331,7 @@ export const App: React.FC = () => {
             />
 
             {/* Floating Field Summary Badge (Bottom Left) */}
-            <div className="absolute bottom-4 left-4 z-10 flex items-center space-x-2 bg-cosmos-900/90 border border-cosmos-800 backdrop-blur px-3 py-1.5 rounded-lg text-xs shadow-lg pointer-events-none font-mono">
+            <div className="absolute bottom-4 left-4 z-10 flex items-center space-x-2 bg-cosmos-900/95 border border-cosmos-800 px-3 py-1.5 rounded-lg text-xs shadow-lg pointer-events-none font-mono">
               <Layers className="w-3.5 h-3.5 text-indigo-400" />
               <span className="text-slate-300 font-semibold font-sans">
                 {datasetId === 'goods_s_mock' ? 'GOODS-S Deep Mock' : 'TNG-100 Calibration'}
