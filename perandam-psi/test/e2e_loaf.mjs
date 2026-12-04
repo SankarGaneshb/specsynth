@@ -305,12 +305,14 @@ async function main() {
           const loafObs = new PerformanceObserver((list) => {
             for (const entry of list.getEntries()) {
               window.__loafEntries.push({
+                startTime: entry.startTime,
                 duration: entry.duration,
                 blockingDuration: entry.blockingDuration,
                 renderStart: entry.renderStart,
                 styleAndLayoutStart: entry.styleAndLayoutStart,
                 scriptsCount: entry.scripts ? entry.scripts.length : 0,
-                longestScriptDuration: entry.scripts ? Math.max(0, ...entry.scripts.map(s => s.duration)) : 0
+                longestScriptDuration: entry.scripts ? Math.max(0, ...entry.scripts.map(s => s.duration)) : 0,
+                invoker: entry.scripts && entry.scripts.length > 0 ? (entry.scripts.slice().sort((a,b) => b.duration - a.duration)[0].invoker || '') : ''
               });
             }
           });
@@ -634,7 +636,7 @@ async function main() {
           maxLoafDuration: Math.round(maxLoafDuration),
           maxBlocking: Math.round(maxBlocking),
           avgLoafDuration: Math.round(avgLoafDuration),
-          sampleLoafs: loafs.slice(0, 5)
+          sampleLoafs: loafs.slice().sort((a, b) => b.duration - a.duration).slice(0, 5)
         };
       })()
     `);
@@ -654,6 +656,12 @@ async function main() {
     console.log(`  * Max LoAF Duration             : ${perfMetrics.maxLoafDuration} ms`);
     console.log(`  * Max Main-Thread Blocking Time : ${perfMetrics.maxBlocking} ms`);
     console.log(`  * Average LoAF Duration         : ${perfMetrics.avgLoafDuration} ms`);
+    if (perfMetrics.sampleLoafs?.length) {
+      for (const [idx, lf] of perfMetrics.sampleLoafs.entries()) {
+        const renderMs = lf.renderStart ? Math.round(lf.duration - (lf.renderStart - lf.startTime)) : 0;
+        console.log(`    [LoAF #${idx + 1}] t=${Math.round(lf.startTime || 0)}ms dur=${Math.round(lf.duration)}ms block=${Math.round(lf.blockingDuration)}ms script=${Math.round(lf.longestScriptDuration)}ms render=${renderMs}ms invoker=${lf.invoker}`);
+      }
+    }
     console.log('  ------------------------------------------------------------------------------');
 
     // Capture screenshot

@@ -462,7 +462,7 @@ print("[OK] In-browser and Python numerical parity verified.")
 
   if (isCollapsed) {
     return (
-      <aside className="w-12 h-full min-h-0 bg-cosmos-950/95 border-l border-cosmos-800/80 backdrop-blur-xl flex flex-col items-center py-3 justify-between z-20 shadow-xl transition-all duration-300 select-none">
+      <aside className="w-12 h-full min-h-0 bg-cosmos-950/95 border-l border-cosmos-800/80 flex flex-col items-center py-3 justify-between z-20 shadow-xl transition-all duration-300 select-none">
         {/* Top: Expand Toggle & ID */}
         <div className="flex flex-col items-center space-y-2">
           <button
@@ -523,7 +523,7 @@ print("[OK] In-browser and Python numerical parity verified.")
   }
 
   return (
-    <aside className="w-full sm:w-[500px] h-full min-h-0 bg-cosmos-900/95 border-l border-cosmos-700/80 backdrop-blur-xl flex flex-col z-20 shadow-2xl overflow-hidden transition-all duration-300">
+    <aside className="w-full sm:w-[500px] h-full min-h-0 bg-cosmos-900/95 border-l border-cosmos-700/80 flex flex-col z-20 shadow-2xl overflow-hidden transition-all duration-300">
       {/* Top Header: Scientific Metadata & QA Status (Compact single-line) */}
       <div className="py-2.5 px-3.5 border-b border-cosmos-800 flex items-center justify-between bg-cosmos-950/70">
         <div className="flex items-center space-x-2 min-w-0 flex-wrap gap-y-1">
