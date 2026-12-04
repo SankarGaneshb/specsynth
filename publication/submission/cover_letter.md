@@ -1,0 +1,24 @@
+# Cover Letter (Astronomy and Computing)
+
+**Date**: 2026-12-04  
+**To**: Editorial Office, *Astronomy and Computing* (Elsevier)  
+**Subject**: Software Paper Submission — *specsynth: Cloud-Native Distributed Infrastructure for Survey-Scale Astrophysical Spectral Synthesis*
+
+Dear Editors,
+
+Please find enclosed our Software Paper submission titled **"specsynth: Cloud-Native Distributed Infrastructure for Survey-Scale Astrophysical Spectral Synthesis"** for consideration in *Astronomy and Computing*.
+
+Wide-field cosmological surveys such as Rubin LSST, *Euclid*, and the Nancy Grace Roman Space Telescope require forward-modeling synthetic spectra and broadband photometry for $10^6$ to $10^9$ simulated galaxies. `specsynth` addresses the resulting intermediate storage explosion and memory bottlenecks by reformulating composite stellar population synthesis as a memory-bounded, out-of-core matrix-streaming pipeline built on chunked Zarr storage over `fsspec`, Dask task graphs, NumPy/OpenBLAS, and optional CuPy GPU contractions, with in-flight photon-counting filter projection.
+
+This manuscript is original, has not been published previously, and is not currently under consideration for publication elsewhere.
+
+**Author Details**:
+- **Name**: B. Sankar Ganesh
+- **ORCID**: `0009-0006-1590-1356`
+- **Affiliation**: Independent Researcher
+- **Email**: `b.sankarganesh@gmail.com`
+
+Thank you for your time and consideration.
+
+Sincerely,  
+**B. Sankar Ganesh**

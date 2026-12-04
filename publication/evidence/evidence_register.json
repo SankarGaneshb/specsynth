@@ -1,0 +1,146 @@
+{
+  "schema_version": "1.0",
+  "audit_date": "2026-12-04",
+  "target_journal": "Astronomy and Computing (Elsevier, Software Paper)",
+  "source_manuscript": "paper/paper.md",
+  "revised_manuscript": "publication/manuscript/manuscript.md",
+  "classification_legend": {
+    "E1": "Measured — directly timed or measured in a recorded manifest or reproducible script",
+    "E2": "Numerically Validated — verified against an independent mathematical or double-precision reference",
+    "E3": "Analytical / Projected — derived from an analytical scaling, cost, or complexity formula",
+    "E4": "Not Yet Substantiated — lacks a recorded manifest or live execution; must be qualified or removed"
+  },
+  "claims": [
+    {
+      "claim_id": "CLM-01",
+      "manuscript_claim": "Single-node workstation CPU sustains 57,978 galaxies/s (0.8624 +/- 0.0577 s for 50,000 galaxies, K=60, W=1,200, 17.12 GFLOPS)",
+      "classification": "E1",
+      "evidence_file": "paper/benchmark_manifest.json",
+      "commit_or_run": "a718e9e48d543a1fd8b6366e4884a19d33036655",
+      "date": "2026-11-11T16:06:09Z",
+      "environment": "Windows 11, Intel 12 physical / 14 logical cores, 15.49 GB RAM, Python 3.13.1, NumPy 2.5.4 (scipy-openblas), Dask 2026.8.0, Zarr 3.4.2",
+      "reproducibility_command": "python specsynth.py benchmark --n-gal 50000 --n-runs 5 --n-warmup 2",
+      "disposition": "Retained (qualified with exact workload K=60, W=1,200, N=50,000)"
+    },
+    {
+      "claim_id": "CLM-02",
+      "manuscript_claim": "NVIDIA Tesla T4 GPU sustains 258,812 galaxies/s and 4.51x speedup over paired cloud VM CPU baseline (57,344 galaxies/s)",
+      "classification": "E1",
+      "evidence_file": "paper/benchmark_manifest_gpu_t4.json",
+      "commit_or_run": "98fb2f6da7562e8836615f9612cf74c2fed5dd57",
+      "date": "2026-11-25T17:26:19Z",
+      "environment": "Linux 6.18.55+ x86_64, 2 physical / 4 logical CPU cores, 31.35 GB RAM, NVIDIA Tesla T4 (14.56 GB VRAM), CuPy 14.0.1, CUDA 13.0, Python 3.13.16",
+      "reproducibility_command": "python scripts/run_kaggle_gpu.py --username <kaggle_user> --n-gal 50000 --n-runs 5",
+      "disposition": "Corrected — updated in revised manuscript to match committed manifest: 250,758 galaxies/s (0.1994 +/- 0.0037 s), 4.38x speedup vs paired cloud VM CPU baseline (57,265 galaxies/s, 0.8731 +/- 0.0157 s)"
+    },
+    {
+      "claim_id": "CLM-03",
+      "manuscript_claim": "Single-process sequential chunk RSS remains flat at 237.4 MB (237.38 MB) across 100,000 to 1,000,000 galaxies (20,000-galaxy chunks)",
+      "classification": "E1",
+      "evidence_file": "publication/regenerate_figures.py (--fig3-only); publication/manuscript/figures/fig3_memory_usage.png",
+      "commit_or_run": "2026-12-04 isolated run (also 261.5-261.8 MB in earlier scripts/generate_paper_figures.py run)",
+      "date": "2026-12-04",
+      "environment": "Local workstation isolated Python process with psutil RSS sampling; N_chunk=20,000, K=60, W=1,200, sequential loop",
+      "reproducibility_command": "python publication/regenerate_figures.py --fig3-only",
+      "disposition": "Qualified — explicitly distinguished as single-process sequential chunk RSS (not multi-worker Dask cluster/scheduler RSS), re-measured in isolation at 237.38 MB across 100k-1M galaxies"
+    },
+    {
+      "claim_id": "CLM-04",
+      "manuscript_claim": "3-node cloud Kubernetes cluster (OCI OKE) sustains 53,814 galaxies/s (100,000 galaxies in 1.86 s, max rel. error 8.16e-7)",
+      "classification": "E1",
+      "evidence_file": "paper/benchmark_manifest_oci_oke_3node.json",
+      "commit_or_run": "a718e9e48d543a1fd8b6366e4884a19d33036655 (image sha256:fb6d2bbd33218ce590db96e2228966f03359f676c71027eda80412dcb617c39d)",
+      "date": "2026-11-15T01:26:51+05:30",
+      "environment": "3x OCI OKE VM.Standard.E3.Flex (Oracle Linux 8.10, cri-o 1.36.3, dask-kubernetes-operator 2026.3.0), Python 3.12.7, Dask 2024.12.0, Zarr 2.18.2, In-Cluster Shared NFS over VCN",
+      "reproducibility_command": "bash scripts/run_oci_benchmark.sh",
+      "disposition": "Qualified — retained with explicit disclosure that this is a single-run (n=1) measurement on 3 VMs using in-cluster shared NFS (K=120, W=2,000, 7 NIRCam bands), whereas local multi-worker runs on a single host exhibit OpenBLAS thread contention (paper/benchmark_manifest_cluster_scaling.json)"
+    },
+    {
+      "claim_id": "CLM-05",
+      "manuscript_claim": "float32 streaming achieves max relative spectral error 9.87e-7 vs serial float64 reference (2,000 galaxies, K=60, W=1,200)",
+      "classification": "E2",
+      "evidence_file": "paper/benchmark_manifest.json (category_1_correctness)",
+      "commit_or_run": "a718e9e48d543a1fd8b6366e4884a19d33036655",
+      "date": "2026-11-11T16:06:09Z",
+      "environment": "Windows 11, Python 3.13.1, NumPy 2.5.4",
+      "reproducibility_command": "python specsynth.py benchmark --n-gal 50000",
+      "disposition": "Retained — separated cleanly from 16-band photometric cross-validation"
+    },
+    {
+      "claim_id": "CLM-06",
+      "manuscript_claim": "Sub-millimag (< 1e-3 mag) photometric agreement across 16 calibrated JWST, HST, and SDSS bands (max |delta m_AB| = 2.96e-7 mag)",
+      "classification": "E2",
+      "evidence_file": "paper/cross_validation_manifest.json (tng_population_photometry_vs_float64)",
+      "commit_or_run": "9f1255067ca3e29cf08c06da82cb2b8ccbbc19be",
+      "date": "2026-11-21T20:00:01Z",
+      "environment": "Windows 11, Python 3.13.1, NumPy 2.5.4, Astropy 8.0.2 (500 TNG-like galaxies at z=2.0)",
+      "reproducibility_command": "python scripts/cross_validate_sps.py --n-gal 500 --output paper/cross_validation_manifest.json",
+      "disposition": "Retained — cited with exact max |delta m_AB| = 2.96e-7 mag across 500 galaxies"
+    },
+    {
+      "claim_id": "CLM-07",
+      "manuscript_claim": "Cosmological comoving and luminosity distances agree with Astropy / 2000-node FLRW quadrature to < 1e-4 (measured <= 8.51e-14 across z in [0.05, 6.0])",
+      "classification": "E2",
+      "evidence_file": "paper/cross_validation_manifest.json (cosmology_vs_astropy)",
+      "commit_or_run": "9f1255067ca3e29cf08c06da82cb2b8ccbbc19be",
+      "date": "2026-11-21T20:00:01Z",
+      "environment": "Windows 11, Python 3.13.1, Astropy 8.0.2",
+      "reproducibility_command": "python scripts/cross_validate_sps.py --n-gal 500 --output paper/cross_validation_manifest.json",
+      "disposition": "Retained"
+    },
+    {
+      "claim_id": "CLM-08",
+      "manuscript_claim": "Live python-fsps and DSPS cross-validation checks",
+      "classification": "E4",
+      "evidence_file": "paper/cross_validation_manifest.json (live_python_fsps, live_dsps)",
+      "commit_or_run": "9f1255067ca3e29cf08c06da82cb2b8ccbbc19be",
+      "date": "2026-11-21T20:00:01Z",
+      "environment": "Windows 11, Python 3.13.1 (fsps and dsps not installed)",
+      "reproducibility_command": "python scripts/cross_validate_sps.py --n-gal 500",
+      "disposition": "Qualified — explicitly reported in manuscript as optional hooks skipped in the recorded manifest because python-fsps and dsps were not installed"
+    },
+    {
+      "claim_id": "CLM-09",
+      "manuscript_claim": "TNG-to-JWST 100-galaxy FSPS validation: max rel. flux error 4.77e-8, mean rel. error 1.03e-8, RMSE 5.59e-23 erg/s/cm^2/A, total elapsed 1.18 s, synthesis time 0.112 s (896.6 gal/s full pipeline, 1,510.5 gal/s GEMM on multi-core CPU; 446.2 gal/s on single-core laptop; 2.04 s notebook runtime)",
+      "classification": "E1",
+      "evidence_file": "paper/benchmark_manifest_tng_jwst.json",
+      "commit_or_run": "2026-11-21T21:58:31Z",
+      "environment": "Windows (win32), Python 3.13.1, 14 logical CPU threads, FSPS Chabrier/MIST, TNG Planck 2015 cosmology, 6 NIRCam bands, W=2,500",
+      "reproducibility_command": "python scripts/validate_tng_jwst.py",
+      "disposition": "Corrected — fixed paper/paper.md conflation that attributed multi-core workstation rates (896.6 and 1,510.5 gal/s) to a single CPU core; explicitly separated total elapsed time (1.18 s), synthesis time (0.112 s), multi-core rates, and single-core laptop rate (446.2 gal/s)"
+    },
+    {
+      "claim_id": "CLM-10",
+      "manuscript_claim": "Distributed strong/weak scaling (up to 64 workers, 2.78M gal/s) and cloud spot economics ($0.02/10M, $0.25/100M, $4.20/1B galaxies)",
+      "classification": "E3",
+      "evidence_file": "paper/benchmark_manifest.json (category_3_distributed_scaling, category_4_cloud_economics)",
+      "commit_or_run": "a718e9e48d543a1fd8b6366e4884a19d33036655",
+      "date": "2026-11-11T16:06:09Z",
+      "environment": "Analytical model anchored to 57,978 gal/s single-node baseline (85% parallel efficiency, $0.088/hr per 8-vCPU GCP Spot VM)",
+      "reproducibility_command": "N/A (analytical projection)",
+      "disposition": "Qualified — explicitly labeled as analytical projections in manuscript, not measured cluster results"
+    },
+    {
+      "claim_id": "CLM-11",
+      "manuscript_claim": "In-flight filter contraction cuts persistent output storage by over 99.9%",
+      "classification": "E3",
+      "evidence_file": "specsynth/core.py; specsynth/filters.py",
+      "commit_or_run": "N/A (exact ratio 1 - B/W)",
+      "date": "2026-12-04",
+      "environment": "Analytical byte-volume comparison for float32 outputs: 4*B vs 4*W bytes per galaxy",
+      "reproducibility_command": "N/A (analytical ratio)",
+      "disposition": "Corrected / Qualified — stated as 99.4%-99.9% for B=7 bands across W=1,200-10,000 wavelength bins (exact formula 1 - B/W), since B=7, W=2,000 is 99.65%"
+    },
+    {
+      "claim_id": "CLM-12",
+      "manuscript_claim": "Future-dated community adoption placeholder (after May 2027)",
+      "classification": "E4",
+      "evidence_file": "paper/paper.md (line 86)",
+      "commit_or_run": "N/A",
+      "date": "N/A",
+      "environment": "N/A",
+      "reproducibility_command": "N/A",
+      "disposition": "Removed — replaced with factual statements about open-source availability, test suite, and Hugging Face DOI 10.57967/hf/11635"
+    }
+  ]
+}
