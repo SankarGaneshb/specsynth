@@ -12,14 +12,13 @@ All declarations below are drafted from repository records and **must be reviewe
 **B. Sankar Ganesh**: Conceptualization, Methodology, Software, Validation, Formal analysis, Investigation, Data curation, Writing – original draft, Writing – review & editing, Visualization.
 
 ## 3. Funding Statement
-`[AUTHOR TO CONFIRM]` — No external grant or institutional funding is recorded in the repository. Confirm whether to declare: *"This research did not receive any specific grant from funding agencies in the public, commercial, or not-for-profit sectors."*
+This research did not receive any specific grant from funding agencies in the public, commercial, or not-for-profit sectors *(confirmed by author on 2026-12-04)*.
 
 ## 4. Declaration of Competing Interest
 `[AUTHOR TO CONFIRM]` — Draft statement: *"The author declares that they have no known competing financial interests or personal relationships that could have appeared to influence the work reported in this paper."*
 
 ## 5. Data and Code Availability
-- **Source Code**: `https://github.com/SankarGaneshb/specsynth` (release tag `v1.0.0`, commit `defc49bb6ea5d342c03058cb16944c3ada035aad`).
-- **Archival Software DOI**: `[AUTHOR TO CONFIRM]` — Mint a Zenodo archival DOI for `v1.0.0` if required by the journal's Software Paper policy.
+- **Source Code**: `https://github.com/SankarGaneshb/specsynth` (release tag `v1.0.0`, commit `defc49bb6ea5d342c03058cb16944c3ada035aad`; no separate Zenodo DOI minted).
 - **Reference Benchmark Dataset**: `100,000`-galaxy lightcone benchmark catalog archived on Hugging Face under DOI [`10.57967/hf/11635`](https://doi.org/10.57967/hf/11635).
 
 ## 6. Declaration of Generative AI and AI-Assisted Technologies in the Writing Process

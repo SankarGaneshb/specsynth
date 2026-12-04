@@ -9,7 +9,7 @@ This document records the exact software version, commits, dependencies, command
 - **Repository**: `https://github.com/SankarGaneshb/specsynth`
 - **Package Version**: `1.0.0` (Git tag `v1.0.0` at commit `defc49bb6ea5d342c03058cb16944c3ada035aad`)
 - **Submission Branch Base Commit (`main`)**: `b124c5d917977613f398acc3f81bdf22affe3a81`
-- **Archival Code DOI**: *Pending author confirmation / Zenodo release minting (do not fabricate).*
+- **Archival Code DOI**: *None minted; software is referenced via the GitHub repository and `v1.0.0` release tag (`defc49bb6ea5d342c03058cb16944c3ada035aad`), as confirmed by the author on 2026-12-04.*
 - **Archival Reference Dataset DOI**: `10.57967/hf/11635` (Hugging Face `Sreeganesh/specsynth-benchmark-100k`, Revision `1ae60aa`).
 
 ---
