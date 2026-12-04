@@ -5,8 +5,8 @@ All declarations below are drafted from repository records and **must be reviewe
 ---
 
 ## 1. Author & Affiliation
-- **Sole Author**: B. Sankar Ganesh (ORCID: `0009-0006-1590-1356`)
-- **Affiliation**: `[AUTHOR TO CONFIRM]` — currently listed as `Independent Researcher` in `paper/paper.md`. Confirm preferred formal affiliation and country.
+- **Sole Author**: B. Sankar Ganesh (ORCID: `0009-0006-1590-1356`, Email: `b.sankarganesh@gmail.com`)
+- **Affiliation**: Independent Researcher (confirmed by author on 2026-12-04).
 
 ## 2. CRediT Authorship Contribution Statement
 **B. Sankar Ganesh**: Conceptualization, Methodology, Software, Validation, Formal analysis, Investigation, Data curation, Writing – original draft, Writing – review & editing, Visualization.

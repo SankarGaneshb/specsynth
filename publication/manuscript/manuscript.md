@@ -1,7 +1,7 @@
 # specsynth: Cloud-Native Distributed Infrastructure for Survey-Scale Astrophysical Spectral Synthesis
 
-**Author**: B. Sankar Ganesh ([ORCID: 0009-0006-1590-1356](https://orcid.org/0009-0006-1590-1356))  
-**Affiliation**: Independent Researcher *(Author to confirm preferred formal affiliation prior to submission)*  
+**Author**: B. Sankar Ganesh ([ORCID: 0009-0006-1590-1356](https://orcid.org/0009-0006-1590-1356), `b.sankarganesh@gmail.com`)  
+**Affiliation**: Independent Researcher  
 **Target Journal**: *Astronomy and Computing* (Elsevier — Software Paper)  
 **Software Version**: `v1.0.0` (`https://github.com/SankarGaneshb/specsynth`)
 

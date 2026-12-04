@@ -1,6 +1,6 @@
 # Cover Letter (Draft — Author Review Required)
 
-**Date**: `[CONFIRM DATE BEFORE SUBMISSION]`  
+**Date**: 2026-12-04  
 **To**: Editorial Office, *Astronomy and Computing* (Elsevier)  
 **Subject**: Software Paper Submission — *specsynth: Cloud-Native Distributed Infrastructure for Survey-Scale Astrophysical Spectral Synthesis*
 
@@ -15,8 +15,8 @@ This manuscript is original, has not been published previously, and is not under
 **Author Details**:
 - **Name**: B. Sankar Ganesh
 - **ORCID**: `0009-0006-1590-1356`
-- **Affiliation**: `[AUTHOR TO CONFIRM: Independent Researcher / preferred formal affiliation]`
-- **Email**: `[AUTHOR TO CONFIRM: contact email]`
+- **Affiliation**: Independent Researcher
+- **Email**: `b.sankarganesh@gmail.com`
 
 Thank you for your time and consideration.
 

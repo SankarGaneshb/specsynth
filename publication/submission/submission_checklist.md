@@ -14,8 +14,8 @@
 - [x] Reproducible DOCX export generated in `publication/archive/` (`specsynth_astronomy_and_computing.docx`: 82 paragraphs, 1 table, 3 figures, 22 cited entries, 0 missing keys).
 
 ## Author Confirmations Required Before Portal Upload
-- [ ] **Formal Affiliation**: Confirm `"Independent Researcher"` or provide institutional affiliation + country.
-- [ ] **Contact Email**: Provide corresponding author email for `cover_letter.md` and the Elsevier Editorial Manager portal.
+- [x] **Formal Affiliation**: Confirmed as `"Independent Researcher"` by B. Sankar Ganesh (2026-12-04).
+- [x] **Contact Email**: `b.sankarganesh@gmail.com` added to `manuscript.md`, `cover_letter.md`, and `declarations.md`.
 - [ ] **Funding & Competing Interests**: Confirm standard no-funding / no-competing-interest declarations in `declarations.md`.
 - [ ] **Software Archive DOI**: Mint/confirm Zenodo DOI for `v1.0.0` (if applicable) and verify no duplicate submission to JOSS.
 - [ ] **Journal Portal Verification**: Verify current *Astronomy and Computing* Software Paper word limits, highlights count, and required metadata fields in the Elsevier Editorial Manager portal at upload time.
