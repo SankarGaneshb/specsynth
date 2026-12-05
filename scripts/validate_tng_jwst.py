@@ -5,9 +5,12 @@ Executes the full Workstream D validation protocol and generates paper/benchmark
 
 from __future__ import annotations
 
+import argparse
+import hashlib
 import json
 import os
 import shutil
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -17,11 +20,88 @@ sys.path.insert(0, str(Path(__file__).parents[1]))
 
 import numpy as np
 
-from specsynth.adapters.fsps import FSPSAdapter, find_default_fsps_grid
+from specsynth.adapters.fsps import AnalyticalReferenceAdapter, FSPSAdapter
 from specsynth.catalog import export_scientific_catalog, import_catalog
-from specsynth.cosmology import TNG_COSMOLOGY, get_cosmology
-from specsynth.filters import NIRCAM_FILTER_REGISTRY, verify_filter_registry
+from specsynth.cosmology import C_KM_S, L_SUN_ERG_S, MPC_TO_CM, TNG_COSMOLOGY
+from specsynth.filters import C_AA_S, get_filter, verify_filter_registry
+from specsynth.igm import madau_transmission
 from specsynth.sentry import run_sentry_audit
+
+
+def _sha256_file(path: str | Path) -> str:
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest().lower()
+
+
+def _git_provenance() -> tuple[str, bool]:
+    try:
+        commit = subprocess.check_output(
+            ["git", "rev-parse", "HEAD"], stderr=subprocess.DEVNULL, text=True
+        ).strip()
+        dirty = bool(
+            subprocess.check_output(
+                ["git", "status", "--porcelain"], stderr=subprocess.DEVNULL, text=True
+            ).strip()
+        )
+        return commit, dirty
+    except Exception:
+        return "unknown", False
+
+
+def _independent_luminosity_distance_mpc(z: float, H0: float, Om0: float, n_nodes: int = 2000) -> float:
+    """Independent 2000-node Gauss-Legendre FLRW quadrature for luminosity distance."""
+    if z <= 0.0:
+        return 0.0
+    Ode0 = 1.0 - Om0
+    nodes, weights = np.polynomial.legendre.leggauss(n_nodes)
+    z_s = 0.5 * z * (nodes + 1.0)
+    E_z = np.sqrt(Om0 * (1.0 + z_s) ** 3 + Ode0)
+    dc = (C_KM_S / H0) * 0.5 * z * float(np.sum(weights / E_z))
+    return float((1.0 + z) * dc)
+
+
+def _independent_photometry_and_ab(
+    spec_rest_64: np.ndarray,
+    z_arr_64: np.ndarray,
+    wave_rest_64: np.ndarray,
+    filter_curves: list[tuple[str, np.ndarray, np.ndarray]],
+    H0: float,
+    Om0: float,
+) -> tuple[np.ndarray, np.ndarray]:
+    """
+    Completely independent float64 photometric forward integrator:
+    - 2000-node Gauss-Legendre FLRW luminosity distance
+    - Rest-frame to observed-frame wavelength & flux-density scaling
+    - Madau (1995) IGM transmission
+    - Photon-weighted trapezoidal filter integration and AB magnitude conversion
+    """
+    n_gal = len(z_arr_64)
+    n_filt = len(filter_curves)
+    phot_cgs = np.empty((n_gal, n_filt), dtype=np.float64)
+    ab_mags = np.empty((n_gal, n_filt), dtype=np.float64)
+
+    for g in range(n_gal):
+        zg = float(z_arr_64[g])
+        wave_obs = wave_rest_64 * (1.0 + zg)
+        dl_cm = _independent_luminosity_distance_mpc(zg, H0=H0, Om0=Om0) * MPC_TO_CM
+        dim_factor = L_SUN_ERG_S / (4.0 * np.pi * (dl_cm ** 2) * (1.0 + zg))
+        igm_t = madau_transmission(wave_obs, zg)
+        f_obs = spec_rest_64[g] * dim_factor * igm_t
+
+        for j, (_, flt_w, flt_t) in enumerate(filter_curves):
+            t_interp = np.interp(wave_obs, flt_w, flt_t, left=0.0, right=0.0)
+            num = np.trapezoid(f_obs * t_interp * wave_obs, wave_obs)
+            den = np.trapezoid(t_interp * wave_obs, wave_obs)
+            f_lam_eff = num / den if den > 0.0 else 0.0
+            phot_cgs[g, j] = f_lam_eff
+
+            # Convert f_lambda -> f_nu using pivot wavelength: f_nu = f_lam * lam_piv^2 / c
+            piv_num = np.trapezoid(t_interp * wave_obs, wave_obs)
+            piv_den = np.trapezoid(t_interp / np.maximum(wave_obs, 1e-12), wave_obs)
+            lam_piv = np.sqrt(piv_num / piv_den) if piv_den > 0.0 else 0.0
+            f_nu = f_lam_eff * (lam_piv ** 2) / C_AA_S
+            ab_mags[g, j] = -2.5 * np.log10(max(f_nu, 1e-40)) - 48.60
+
+    return phot_cgs, ab_mags
 
 
 def run_validation_pipeline(
@@ -29,6 +109,8 @@ def run_validation_pipeline(
     output_dir: str = ".tmp_scientific_validation",
     manifest_output: str = "paper/benchmark_manifest_tng_jwst.json",
     sample_verify_size: int = 100,
+    ssp_filepath: str | Path = "sample_models/fsps/fsps_genuine_chabrier_mist.spec",
+    adapter_mode: str = "fsps",
 ) -> dict:
     start_time = time.time()
     out_p = Path(output_dir)
@@ -44,19 +126,26 @@ def run_validation_pipeline(
     print("\n[Stage 1/6] Verifying JWST NIRCam Filter Response Curves & SHA-256...")
     chk = verify_filter_registry()
     target_filters = ["jwst_f090w", "jwst_f150w", "jwst_f200w", "jwst_f277w", "jwst_f356w", "jwst_f444w"]
+    filter_checksums = {}
     for f in target_filters:
         status = "OK" if chk.get(f) else "FAIL"
         print(f"  * {f:<12}: SHA-256 Checksum [{status}]")
         assert chk.get(f) is True, f"Filter curve integrity failure for {f}"
+        filter_checksums[f] = get_filter(f).sha256
 
-    # 2. Compile FSPS SSP Library
-    print("\n[Stage 2/6] Compiling Full-Wavelength FSPS Reference SSP Library...")
+    # 2. Load Verifiable SSP Library (no silent fallback to analytical grids)
+    print(f"\n[Stage 2/6] Loading SSP Library (mode={adapter_mode}, file={ssp_filepath})...")
     t0_ssp = time.time()
-    ref_grid = find_default_fsps_grid()
-    assert ref_grid is not None, "FSPS reference grid not found"
-    adapter = FSPSAdapter(filepath=ref_grid, metallicity=0.019)
+    ssp_path = Path(ssp_filepath)
+    if adapter_mode == "analytical_reference":
+        adapter = AnalyticalReferenceAdapter(filepath=ssp_path, metallicity=0.019)
+    else:
+        adapter = FSPSAdapter(filepath=ssp_path, metallicity=0.019, allow_analytical=False)
     ssp_data = adapter.load()
+    ssp_meta = ssp_data.metadata
     dt_ssp = time.time() - t0_ssp
+    print(f"  * Model / Genuine    : {ssp_meta.get('model')} (is_genuine_fsps={ssp_meta.get('is_genuine_fsps')})")
+    print(f"  * Grid SHA-256       : {ssp_meta.get('grid_sha256')}")
     print(f"  * Grid Dimensions    : {ssp_data.ssp.shape} (Ages: {len(ssp_data.ages)}, Wavelengths: {len(ssp_data.wave)})")
     print(f"  * Wavelength Range   : {ssp_data.wave[0]:.1f} A to {ssp_data.wave[-1]:.1f} A ({ssp_data.wave[-1]/1e4:.1f} um)")
     print(f"  * Elapsed Time       : {dt_ssp:.3f}s")
@@ -92,7 +181,6 @@ def run_validation_pipeline(
     # Execute synthesis directly
     from specsynth.cosmology import project_per_galaxy_photometry_chunk
     from specsynth.core import attenuation_curve, synth_block
-    from specsynth.filters import build_filter_projection_matrix, get_filter
 
     g_gal = zarr.open_group(gal_store, mode="r")
     sfh = np.asarray(g_gal["sfh"][:])
@@ -151,17 +239,22 @@ def run_validation_pipeline(
     # 5. Export Scientific Table & Sentry Audit
     print("\n[Stage 5/6] Exporting Scientific Table & Running Sentry Audit...")
     export_parquet = out_p / "synthetic_photometry.parquet"
+    model_id_str = (
+        "FSPS_v3.2_Chabrier_MIST"
+        if ssp_meta.get("is_genuine_fsps")
+        else f"{ssp_meta.get('model', 'analytical_reference')}_Chabrier_MIST"
+    )
     exp_res = export_scientific_catalog(
         base=str(out_p),
         output_path=export_parquet,
-        model_id="FSPS_v3.2_Chabrier_MIST",
+        model_id=model_id_str,
     )
     sentry_rep = run_sentry_audit(base=str(out_p), sample_size=n_gal, attach_is_valid=True)
     print(f"  * Exported File      : {export_parquet}")
     print(f"  * Sentry Status      : {sentry_rep.status} (Valid: {sentry_rep.passed_count}/{n_gal})")
 
-    # 6. Independent Float64 Verification
-    print(f"\n[Stage 6/6] Verifying Against Serial Independent Float64 Engine...")
+    # 6. Independent Float64 + Independent Photometric Reference Verification
+    print(f"\n[Stage 6/6] Verifying Against Independent Float64 & Independent Photometric Integrator...")
     ssp_64 = ssp_data.ssp.astype(np.float64)
     sfh_64 = sfh.astype(np.float64)
     td_64 = td.astype(np.float64)
@@ -189,23 +282,51 @@ def run_validation_pipeline(
     mean_rel_err = float(np.mean(rel_err))
     rmse = float(np.sqrt(np.mean(diff**2)))
 
-    print(f"  * Max Relative Error : {max_rel_err:.2e} (Tolerance: < 5.0e-04) [{'PASS' if max_rel_err < 5e-4 else 'FAIL'}]")
-    print(f"  * Mean Relative Error: {mean_rel_err:.2e} (Tolerance: < 1.0e-05) [{'PASS' if mean_rel_err < 1e-5 else 'FAIL'}]")
-    print(f"  * Photometric RMSE   : {rmse:.2e}")
+    # Independent photometric integration & AB magnitude comparison
+    raw_filter_curves = [(fn, get_filter(fn).wave, get_filter(fn).transmission) for fn in target_filters]
+    phot_indep, ab_indep = _independent_photometry_and_ab(
+        spec_rest_64=spec_ref_64,
+        z_arr_64=redshift.astype(np.float64),
+        wave_rest_64=ssp_data.wave.astype(np.float64),
+        filter_curves=raw_filter_curves,
+        H0=TNG_COSMOLOGY.H0,
+        Om0=TNG_COSMOLOGY.Om0,
+    )
+    ab_prod = np.empty_like(ab_indep)
+    for j, piv in enumerate(pivots):
+        f_nu_prod = phot[:, j].astype(np.float64) * (piv ** 2) / C_AA_S
+        ab_prod[:, j] = -2.5 * np.log10(np.maximum(f_nu_prod, 1e-40)) - 48.60
+
+    indep_rel_err = float(np.max(np.abs(phot - phot_indep) / np.maximum(phot_indep, 1e-35)))
+    indep_max_dmag = float(np.max(np.abs(ab_prod - ab_indep)))
+    indep_mean_dmag = float(np.mean(np.abs(ab_prod - ab_indep)))
+
+    print(f"  * Precision Max Rel Err   : {max_rel_err:.2e} (Tolerance: < 5.0e-04) [{'PASS' if max_rel_err < 5e-4 else 'FAIL'}]")
+    print(f"  * Precision Mean Rel Err  : {mean_rel_err:.2e} (Tolerance: < 1.0e-05) [{'PASS' if mean_rel_err < 1e-5 else 'FAIL'}]")
+    print(f"  * Photometric RMSE        : {rmse:.2e}")
+    print(f"  * Indep. Flux Max Rel Err : {indep_rel_err:.2e} [{'PASS' if indep_rel_err < 1e-3 else 'FAIL'}]")
+    print(f"  * Indep. AB Mag Max |Δm|  : {indep_max_dmag:.4f} mag [{'PASS' if indep_max_dmag < 0.005 else 'FAIL'}]")
 
     total_time = time.time() - start_time
+    git_commit, git_dirty = _git_provenance()
+    catalog_sha256 = _sha256_file(sample_catalog_path)
 
-    # Construct benchmark manifest
+    # Construct benchmark manifest dynamically from actual loaded metadata
     manifest_data = {
-        "milestone": "TNG-JWST Scientific Validation v1.0",
+        "milestone": "TNG-JWST Scientific Validation v1.1",
         "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "git_commit": git_commit,
+        "git_dirty": git_dirty,
         "hardware": {
             "platform": sys.platform,
             "python_version": sys.version.split()[0],
             "cpu_threads": os.cpu_count(),
         },
         "scientific_configuration": {
-            "ssp_adapter": "FSPS",
+            "ssp_adapter": ssp_meta.get("model", "unknown"),
+            "is_genuine_fsps": bool(ssp_meta.get("is_genuine_fsps", False)),
+            "grid_file": str(ssp_path.as_posix()),
+            "grid_sha256": ssp_meta.get("grid_sha256", _sha256_file(ssp_path)),
             "imf": "chabrier",
             "isochrone": "mist",
             "cosmology": {"name": "TNG (Planck 2015)", "H0": TNG_COSMOLOGY.H0, "Om0": TNG_COSMOLOGY.Om0},
@@ -213,9 +334,11 @@ def run_validation_pipeline(
             "igm_model": "Madau (1995)",
             "instrument": "JWST NIRCam",
             "filters": target_filters,
+            "filter_checksums": filter_checksums,
         },
         "dataset": {
             "sample_catalog": sample_catalog_path,
+            "sample_catalog_sha256": catalog_sha256,
             "n_galaxies": n_gal,
             "n_wavelengths": len(ssp_data.wave),
         },
@@ -229,6 +352,13 @@ def run_validation_pipeline(
             "mean_relative_error": mean_rel_err,
             "rmse": rmse,
             "status": "PASS" if max_rel_err < 5e-4 else "FAIL",
+        },
+        "independent_photometric_reference": {
+            "method": "2000-node Gauss-Legendre FLRW + independent photon-weighted trapezoid + AB magnitude",
+            "max_relative_flux_error": indep_rel_err,
+            "max_abs_delta_mag": indep_max_dmag,
+            "mean_abs_delta_mag": indep_mean_dmag,
+            "status": "PASS" if indep_max_dmag < 0.005 else "FAIL",
         },
         "quality_audit": {
             "sentry_status": sentry_rep.status,
@@ -252,4 +382,17 @@ def run_validation_pipeline(
 
 
 if __name__ == "__main__":
-    run_validation_pipeline()
+    parser = argparse.ArgumentParser(description="Run TNG -> JWST NIRCam scientific validation.")
+    parser.add_argument(
+        "--ssp-file",
+        default="sample_models/fsps/fsps_genuine_chabrier_mist.spec",
+        help="Path to SSP .spec grid file.",
+    )
+    parser.add_argument(
+        "--adapter",
+        choices=["fsps", "analytical_reference"],
+        default="fsps",
+        help="SSP adapter mode.",
+    )
+    args = parser.parse_args()
+    run_validation_pipeline(ssp_filepath=args.ssp_file, adapter_mode=args.adapter)

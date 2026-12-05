@@ -1,6 +1,6 @@
 {
   "baseline_sha": "8e36648d7bad3959cdd8ed32c0232f0370fec461",
-  "tested_commit_sha": "2583e7a33fd3b753caa7963f39a3c0c333f031df",
+  "tested_commit_sha": "108d4637802ae5ca3405beb1097cce79a15f1c40",
   "tested_branch": "main",
   "is_shallow_clone": false,
   "status": "CONFORMANT",
@@ -11,6 +11,7 @@
     "specsynth/adapters/base.py",
     "specsynth/adapters/conformance.py",
     "specsynth/adapters/fsps.py",
+    "specsynth/cli.py",
     "specsynth/contracts/__init__.py",
     "specsynth/contracts/data_mode.py",
     "specsynth/contracts/evolution.py",
@@ -22,6 +23,7 @@
     "specsynth/contracts/ssp.py",
     "specsynth/core.py",
     "specsynth/cosmology.py",
+    "specsynth/data/filters/filter_manifest.json",
     "specsynth/evolution.py",
     "specsynth/filters.py",
     "specsynth/governance/__init__.py",
@@ -70,6 +72,15 @@
       "milestone": "P1",
       "issue": "#15",
       "feature": "Authentic FSPS ASCII spectral grid loader and exporter"
+    },
+    {
+      "file_path": "specsynth/cli.py",
+      "change_type": "M",
+      "lines_added": 0,
+      "lines_deleted": 0,
+      "milestone": "P0",
+      "issue": "#47",
+      "feature": "Enforce FSPS provenance gate and batch lightcone redshift output"
     },
     {
       "file_path": "specsynth/contracts/__init__.py",
@@ -153,6 +164,15 @@
       "feature": "FlatLambdaCDM cosmological distance measures and TNG cosmology"
     },
     {
+      "file_path": "specsynth/data/filters/filter_manifest.json",
+      "change_type": "M",
+      "lines_added": 0,
+      "lines_deleted": 0,
+      "milestone": "P2",
+      "issue": "#47",
+      "feature": "Extended STScI/SVO filter throughput provenance metadata"
+    },
+    {
       "file_path": "specsynth/evolution.py",
       "change_type": "A",
       "lines_added": 619,
@@ -173,7 +193,7 @@
     {
       "file_path": "specsynth/governance/baseline_verifier.py",
       "change_type": "A",
-      "lines_added": 668,
+      "lines_added": 709,
       "lines_deleted": 0,
       "milestone": "P6",
       "issue": "#29",
@@ -244,16 +264,16 @@
     "examples/external_engine_plugin/run_external_workflow.py",
     "examples/external_engine_plugin/run_genuine_external_workflow.py"
   ],
-  "diagnostic_summary": "P0 Frozen Baseline Verification: CONFORMANT. All 22 modified core files are documented under authorized roadmap milestones. External adapter plugin files (7 files) are strictly isolated.",
+  "diagnostic_summary": "P0 Frozen Baseline Verification: CONFORMANT. All 24 modified core files are documented under authorized roadmap milestones. External adapter plugin files (7 files) are strictly isolated.",
   "environment": {
     "os_platform": "Windows-11-10.0.26300-SP0",
     "python_version": "3.13.1",
     "git_available": true
   },
-  "timestamp_utc": "2026-12-03T13:40:56Z",
+  "timestamp_utc": "2026-12-05T14:59:23Z",
   "mode": "historical",
   "evidence_lineage": {
-    "tested_implementation_commit": "2583e7a33fd3b753caa7963f39a3c0c333f031df",
+    "tested_implementation_commit": "108d4637802ae5ca3405beb1097cce79a15f1c40",
     "baseline_commit": "8e36648d7bad3959cdd8ed32c0232f0370fec461",
     "lineage_note": "tested_commit_sha identifies the exact implementation commit audited against the frozen P0 baseline. If a subsequent chore(evidence) commit records updated report JSONs without altering source files, that evidence commit's parent is tested_commit_sha."
   }

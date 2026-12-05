@@ -37,12 +37,29 @@ from specsynth.contracts import (
 )
 from specsynth.filters import C_AA_S, flux_to_ab_mag, get_filter
 
+from specsynth.adapters.fsps import FSPSAdapter
 from cb2026_engine import CB2026Engine
 from external_adapter import CB2026Adapter
 from fsps_external_adapter import FSPSExternalAdapter
-from run_genuine_external_workflow import run_genuine_conformance_workflow
+from run_genuine_external_workflow import (
+    DEFAULT_GENUINE_FSPS_GRID,
+    DEFAULT_GENUINE_FSPS_SHA256,
+    run_genuine_conformance_workflow,
+)
 
 pytestmark = pytest.mark.astrophysics
+
+
+def test_analytical_grid_cannot_claim_genuine_fsps():
+    """Hard release gate: analytical reference grids must be rejected when genuine FSPS is claimed."""
+    analytical_path = Path(__file__).parents[1] / "sample_models" / "fsps" / "fsps_full_chabrier_mist.spec"
+    ext_adapter = FSPSExternalAdapter(filepath=analytical_path)
+    with pytest.raises(ValueError):
+        ext_adapter.load()
+
+    core_adapter = FSPSAdapter(filepath=analytical_path)
+    with pytest.raises(ValueError):
+        core_adapter.load()
 
 
 def test_external_engine_entry_point_discovery():
@@ -51,7 +68,11 @@ def test_external_engine_entry_point_discovery():
     assert "fsps_external" in discovered or "fsps_external" in list_adapters()
     assert "cb2026_mock" in discovered or "cb2026" in list_adapters()
 
-    adapter = get_adapter("fsps_external")
+    adapter = get_adapter(
+        "fsps_external",
+        filepath=DEFAULT_GENUINE_FSPS_GRID,
+        expected_sha256=DEFAULT_GENUINE_FSPS_SHA256,
+    )
     assert isinstance(adapter, FSPSExternalAdapter)
     caps = adapter.get_capabilities()
     assert caps["is_mock"] is False
@@ -61,19 +82,28 @@ def test_external_engine_entry_point_discovery():
 
 def test_fsps_external_adapter_conformance():
     """Verify FSPSExternalAdapter satisfies all 11 scientific invariants of the conformance suite."""
-    result = assert_adapter_conforms(FSPSExternalAdapter, verbose=False)
+    adapter = FSPSExternalAdapter(
+        filepath=DEFAULT_GENUINE_FSPS_GRID,
+        expected_sha256=DEFAULT_GENUINE_FSPS_SHA256,
+    )
+    result = assert_adapter_conforms(adapter, verbose=False)
     assert result.passed, f"Conformance checks failed: {result.errors}"
     assert len(result.errors) == 0
 
 
 def test_fsps_external_grid_loading_and_contract_validation():
     """Verify authentic FSPS grid loads cleanly and passes canonical SSPGridContract validation."""
-    adapter = FSPSExternalAdapter()
+    adapter = FSPSExternalAdapter(
+        filepath=DEFAULT_GENUINE_FSPS_GRID,
+        expected_sha256=DEFAULT_GENUINE_FSPS_SHA256,
+    )
     ssp_data = adapter.load()
 
     assert len(ssp_data.ages) == 25
     assert len(ssp_data.mets) >= 1
-    assert len(ssp_data.wave) == 2500
+    assert len(ssp_data.wave) == 1245
+    assert ssp_data.metadata["is_genuine_fsps"] is True
+    assert ssp_data.metadata["grid_sha256"] == DEFAULT_GENUINE_FSPS_SHA256
     assert ssp_data.ssp.shape == (len(ssp_data.ages) * len(ssp_data.mets), len(ssp_data.wave))
     assert np.all(np.isfinite(ssp_data.ssp))
     assert np.all(ssp_data.ssp >= 0.0)

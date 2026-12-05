@@ -170,6 +170,16 @@ ROADMAP_CORE_ALLOWLIST: dict[str, dict[str, Any]] = {
         "issue": "#29",
         "feature": "Frozen P0 baseline verification engine and shallow-clone handling",
     },
+    "specsynth/cli.py": {
+        "milestone": "P0",
+        "issue": "#47",
+        "feature": "Enforce FSPS provenance gate and batch lightcone redshift output",
+    },
+    "specsynth/data/filters/filter_manifest.json": {
+        "milestone": "P2",
+        "issue": "#47",
+        "feature": "Extended STScI/SVO filter throughput provenance metadata",
+    },
 }
 
 

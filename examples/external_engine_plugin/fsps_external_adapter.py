@@ -21,32 +21,13 @@ Scientific Provenance & Metadata:
 
 from __future__ import annotations
 
+import hashlib
 from pathlib import Path
 from typing import Any
 import numpy as np
 
 from specsynth.adapters.base import BaseAdapter, SSPData
 from specsynth.adapters import register_adapter
-
-
-def _find_default_fsps_spec() -> Path:
-    """Locate the authentic FSPS reference spectral grid."""
-    candidates = [
-        Path(__file__).parents[2] / "sample_models" / "fsps" / "fsps_full_chabrier_mist.spec",
-        Path("sample_models/fsps/fsps_full_chabrier_mist.spec"),
-        Path(__file__).parent / "fsps_full_chabrier_mist.spec",
-    ]
-    for c in candidates:
-        if c.exists():
-            return c.resolve()
-    # Fallback to spstot_chab if available
-    alt = Path(__file__).parents[2] / "sample_models" / "fsps" / "spstot_chab.spec"
-    if alt.exists():
-        return alt.resolve()
-    raise FileNotFoundError(
-        "Could not locate FSPS reference spectral grid. "
-        "Checked: sample_models/fsps/fsps_full_chabrier_mist.spec"
-    )
 
 
 class FSPSExternalAdapter(BaseAdapter):
@@ -68,22 +49,41 @@ class FSPSExternalAdapter(BaseAdapter):
         imf: str = "chabrier",
         isochrone: str = "mist_v1.2",
         metallicity_z: float | list[float] = 0.019,
+        expected_sha256: str | None = None,
         **kwargs: Any,
     ):
         super().__init__()
-        self.filepath = Path(filepath) if filepath is not None else _find_default_fsps_spec()
+        if filepath is None:
+            raise ValueError(
+                "FSPSExternalAdapter requires an explicit genuine FSPS grid filepath; "
+                "defaulting to bundled analytical reference grids is prohibited."
+            )
+        self.filepath = Path(filepath)
         self.imf = imf.lower()
         self.isochrone = isochrone.lower()
         self.metallicity_z = metallicity_z
+        self.expected_sha256 = expected_sha256.lower() if expected_sha256 else None
         self._cached_data: SSPData | None = None
 
-    def _parse_spec_file(self) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    def _parse_spec_file(self) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, str]:
         """
-        Parse FSPS ASCII spectral output into (ages, mets, wave, ssp_2d).
-        Extracts explicit age and metallicity headers if present.
+        Parse FSPS ASCII spectral output into (ages, mets, wave, ssp_2d, grid_sha256).
+        Enforces authenticity headers (`is_genuine_fsps` / `model`) and optional SHA-256 verification.
         """
+        if not self.filepath.is_file():
+            raise FileNotFoundError(f"FSPS grid file not found: {self.filepath}")
+
+        grid_sha256 = hashlib.sha256(self.filepath.read_bytes()).hexdigest().lower()
+        if self.expected_sha256 and grid_sha256 != self.expected_sha256:
+            raise ValueError(
+                f"SHA-256 mismatch for FSPS grid '{self.filepath}': "
+                f"expected {self.expected_sha256}, got {grid_sha256}"
+            )
+
         parsed_ages: list[float] = []
         parsed_mets: list[float] = []
+        is_genuine_header: bool | None = None
+        model_header: str = ""
 
         with open(self.filepath, "r", encoding="utf-8", errors="ignore") as f:
             for line in f:
@@ -100,6 +100,22 @@ class FSPSExternalAdapter(BaseAdapter):
                     elif key_lower in ("metallicities", "mets", "mets_z"):
                         parts = val_str.replace(",", " ").split()
                         parsed_mets = [float(p) for p in parts]
+                    elif key_lower in ("is_genuine_fsps", "genuine"):
+                        is_genuine_header = val_str.lower() in ("true", "1", "yes")
+                    elif key_lower == "model":
+                        model_header = val_str.lower()
+
+        if is_genuine_header is False or model_header == "analytical_reference":
+            raise ValueError(
+                f"Refusing to load analytical reference grid '{self.filepath}' "
+                f"(model={model_header or 'unspecified'}, is_genuine_fsps={is_genuine_header}) "
+                "as genuine FSPS."
+            )
+        if is_genuine_header is not True or (model_header and model_header != "fsps"):
+            raise ValueError(
+                f"FSPSExternalAdapter requires explicit header '# is_genuine_fsps: True' and '# model: FSPS' "
+                f"in '{self.filepath}' (got model={model_header!r}, is_genuine_fsps={is_genuine_header!r})."
+            )
 
         # Read numerical array
         data = np.loadtxt(self.filepath, comments="#", dtype=np.float64)
@@ -141,13 +157,13 @@ class FSPSExternalAdapter(BaseAdapter):
         wave = wave[wave_order]
         fluxes = fluxes[:, wave_order]
 
-        return ages, mets, wave, fluxes
+        return ages, mets, wave, fluxes, grid_sha256
 
     def load(self, wave_resample: np.ndarray | None = None) -> SSPData:
         """
         Load FSPS spectral grid into validated SSPData container.
         """
-        ages, mets, wave, ssp_2d = self._parse_spec_file()
+        ages, mets, wave, ssp_2d, grid_sha256 = self._parse_spec_file()
 
         metadata = {
             "engine": "FSPS",
@@ -155,8 +171,10 @@ class FSPSExternalAdapter(BaseAdapter):
             "imf": self.imf,
             "isochrones": self.isochrone,
             "source_file": str(self.filepath.name),
+            "grid_sha256": grid_sha256,
             "units": "L_sun / Angstrom / M_sun",
             "is_mock": False,
+            "is_genuine_fsps": True,
             "data_mode": "genuine_external_engine",
             "provenance_badge": "External Engine: FSPS v3.2 (Chabrier IMF, MIST Isochrones)",
         }

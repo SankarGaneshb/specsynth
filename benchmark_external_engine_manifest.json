@@ -1,7 +1,7 @@
 {
   "manifest_version": "1.0.0",
-  "timestamp_utc": "2026-12-03T10:37:52.823372+00:00",
-  "git_commit": "0e78bee74ca53bc08311577a30325baba2d88b35",
+  "timestamp_utc": "2026-12-05T14:59:00.422613+00:00",
+  "git_commit": "108d4637802ae5ca3405beb1097cce79a15f1c40",
   "environment": {
     "python_version": "3.13.1",
     "platform": "Windows-11-10.0.26300-SP0",
@@ -26,8 +26,8 @@
     "name": "FSPS v3.2",
     "version": "3.2",
     "is_genuine": true,
-    "grid_file": "C:\\Users\\bsank\\specsynth\\sample_models\\fsps\\fsps_full_chabrier_mist.spec",
-    "grid_sha256": "f842dbfb8941d27e3b6b78aebc04bb6a7556aba05cabc6bd7f2d1f49de2cc576"
+    "grid_file": "sample_models/fsps/fsps_genuine_chabrier_mist.spec",
+    "grid_sha256": "efd7aa2e25d7c0b7c8306d671d164d2aaa3451cc0ed2b4104eb70cc3c32636ed"
   },
   "physics": {
     "dust_model": "charlot_fall_2000",
@@ -49,14 +49,14 @@
     }
   },
   "photometry_summary": {
-    "jwst_f090w": 17.8509,
-    "jwst_f150w": 15.9611,
-    "jwst_f200w": 15.6945,
-    "jwst_f277w": 15.6839,
-    "jwst_f356w": 15.8386,
-    "jwst_f444w": 16.0435
+    "jwst_f090w": 26.5377,
+    "jwst_f150w": 24.2921,
+    "jwst_f200w": 23.8424,
+    "jwst_f277w": 23.4559,
+    "jwst_f356w": 23.2245,
+    "jwst_f444w": 23.1695
   },
   "reproducibility": {
-    "code_snippet": "# SpecSynth Deterministic Reproduction Script\n# Galaxy: P6-ACCEPTANCE-GALAXY (z = 1.5000)\nfrom specsynth.adapters.fsps import FSPSAdapter\nfrom specsynth.cosmology import FlatLambdaCDM\nfrom specsynth.contracts.photometry import SyntheticObservationContract\n\n# 1. Cosmology\ncosmo = FlatLambdaCDM(H0=67.74, Om0=0.3089)\n\n# 2. Physics & Engine: FSPS v3.2 3.2\n# Input grid SHA-256: f842dbfb8941d27e3b6b78aebc04bb6a7556aba05cabc6bd7f2d1f49de2cc576\nprint(\"Target Galaxy: P6-ACCEPTANCE-GALAXY, Log(M*/Msun) = 10.5\")\n"
+    "code_snippet": "# SpecSynth Deterministic Reproduction Script\n# Galaxy: P6-ACCEPTANCE-GALAXY (z = 1.5000)\nfrom specsynth.adapters.fsps import FSPSAdapter\nfrom specsynth.cosmology import FlatLambdaCDM\nfrom specsynth.contracts.photometry import SyntheticObservationContract\n\n# 1. Cosmology\ncosmo = FlatLambdaCDM(H0=67.74, Om0=0.3089)\n\n# 2. Physics & Engine: FSPS v3.2 3.2\n# Input grid SHA-256: efd7aa2e25d7c0b7c8306d671d164d2aaa3451cc0ed2b4104eb70cc3c32636ed\nprint(\"Target Galaxy: P6-ACCEPTANCE-GALAXY, Log(M*/Msun) = 10.5\")\n"
   }
 }

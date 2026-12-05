@@ -71,6 +71,12 @@ TARGET_FILTERS = [
 ]
 
 
+DEFAULT_GENUINE_FSPS_GRID = (
+    repo_root / "sample_models" / "fsps" / "fsps_genuine_chabrier_mist.spec"
+)
+DEFAULT_GENUINE_FSPS_SHA256 = "efd7aa2e25d7c0b7c8306d671d164d2aaa3451cc0ed2b4104eb70cc3c32636ed"
+
+
 def run_genuine_conformance_workflow(
     galaxy_id: str = "EXT-FSPS-GALAXY-001",
     redshift: float = 1.5,
@@ -82,6 +88,8 @@ def run_genuine_conformance_workflow(
     tau_birth: float = 0.7,
     tolerance_mag: float = 0.005,
     manifest_output_path: Path | None = None,
+    ssp_filepath: str | Path = DEFAULT_GENUINE_FSPS_GRID,
+    expected_sha256: str | None = DEFAULT_GENUINE_FSPS_SHA256,
 ) -> dict[str, Any]:
     """
     Execute full end-to-end scientific forward-modeling pipeline and verify
@@ -104,7 +112,7 @@ def run_genuine_conformance_workflow(
     assert "fsps_external" in registered, "FSPSExternalAdapter failed to register dynamically!"
     print(f"  ✓ External engine 'fsps_external' discovered in runtime registry.")
 
-    adapter = get_adapter("fsps_external")
+    adapter = get_adapter("fsps_external", filepath=ssp_filepath, expected_sha256=expected_sha256)
     caps = adapter.get_capabilities()
     print(f"  Engine Name : {caps.get('full_name')}")
     print(f"  Provenance  : {caps.get('provenance_badge')}")
@@ -116,7 +124,7 @@ def run_genuine_conformance_workflow(
     # 2. Execute 11-Point Programmatic Conformance Suite
     # -------------------------------------------------------------------------
     print(f"\n[Step 2] Executing 11-Point Architectural & Scientific Conformance Suite...")
-    conf_result = assert_adapter_conforms(FSPSExternalAdapter, verbose=False)
+    conf_result = assert_adapter_conforms(adapter, verbose=False)
     assert conf_result.passed, f"Conformance checks failed: {conf_result.errors}"
     print("  ✓ FSPSExternalAdapter mathematically certified across all 11 scientific invariants.")
 

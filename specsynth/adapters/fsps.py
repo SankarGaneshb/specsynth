@@ -11,6 +11,7 @@ from specsynth.adapters.base import BaseAdapter, SSPData
 def parse_fsps_spec_file(
     filepath: str | Path,
     return_mets: bool = False,
+    return_meta: bool = False,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray] | tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray] | tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, dict]:
     """
     Parse a standard Fortran or SpecSynth FSPS ASCII spectrum output file.
@@ -76,6 +77,8 @@ def parse_fsps_spec_file(
         else:
             mets = np.array([0.019], dtype=np.float64)
 
+        if return_meta:
+            return ages, wave, fluxes, mets, parsed_meta
         if return_mets:
             return ages, wave, fluxes, mets
         return ages, wave, fluxes
@@ -116,6 +119,7 @@ class FSPSAdapter(BaseAdapter):
         metallicity: float = 0.019,
         add_nebular_emission: bool = False,
         fallback_to_bundled: bool = False,
+        allow_analytical: bool = False,
     ):
         self.filepath = Path(filepath) if filepath else None
         self.imf_type = imf_type
@@ -133,27 +137,36 @@ class FSPSAdapter(BaseAdapter):
         self.metallicity = metallicity
         self.add_nebular_emission = add_nebular_emission
         self.fallback_to_bundled = fallback_to_bundled
+        self.allow_analytical = allow_analytical
 
     def load(self) -> SSPData:
+        import hashlib
+
         # File mode
         if self.filepath:
-            ages, wave, fluxes, mets = parse_fsps_spec_file(self.filepath, return_mets=True)
-            is_analytical = False
-            col_order = "met_major"
-            try:
-                with open(self.filepath, "r", encoding="utf-8") as f:
-                    head = f.read(2048).lower()
-                    if "analytical_reference" in head or "is_genuine_fsps: false" in head:
-                        is_analytical = True
-                    if "col_order: age_major" in head or "layout: age_major" in head:
-                        col_order = "age_major"
-            except Exception:
-                pass
+            ages, wave, fluxes, mets, parsed_meta = parse_fsps_spec_file(
+                self.filepath, return_mets=True, return_meta=True
+            )
+            model_header = str(parsed_meta.get("model", "")).strip().lower()
+            is_genuine_header = parsed_meta.get("is_genuine_fsps", None)
+            col_order = str(parsed_meta.get("col_order", "met_major")).strip().lower()
+
+            is_analytical = (model_header == "analytical_reference") or (is_genuine_header is False)
+            is_non_fsps_model = bool(model_header) and model_header not in ("fsps", "analytical_reference")
+            if (is_analytical or is_non_fsps_model) and not self.allow_analytical:
+                raise ValueError(
+                    f"Refusing to load non-genuine/analytical grid '{self.filepath}' "
+                    f"(model={model_header or 'unspecified'}, is_genuine_fsps={is_genuine_header}) "
+                    "as genuine FSPS. Use --adapter analytical_reference instead."
+                )
+
+            grid_sha256 = hashlib.sha256(Path(self.filepath).read_bytes()).hexdigest()
             model_name = "analytical_reference" if is_analytical else "FSPS"
             meta = {
                 "model": model_name,
                 "is_genuine_fsps": not is_analytical,
                 "file": str(self.filepath),
+                "grid_sha256": grid_sha256,
                 "col_order": col_order,
             }
             if is_analytical:
@@ -184,23 +197,21 @@ class FSPSAdapter(BaseAdapter):
             import fsps
         except ImportError as e:
             if self.fallback_to_bundled:
+                if not self.allow_analytical:
+                    raise ValueError(
+                        "Refusing fallback_to_bundled=True for genuine FSPSAdapter. "
+                        "Provide a genuine FSPS grid via filepath or use AnalyticalReferenceAdapter (--adapter analytical_reference)."
+                    ) from e
                 default_file = find_default_fsps_grid()
                 if default_file:
                     ages, wave, fluxes, mets = parse_fsps_spec_file(default_file, return_mets=True)
-                    is_analytical = False
-                    try:
-                        with open(default_file, "r", encoding="utf-8") as f:
-                            head = f.read(1024).lower()
-                            if "analytical_reference" in head or "is_genuine_fsps: false" in head:
-                                is_analytical = True
-                    except Exception:
-                        pass
-                    model_name = "analytical_reference" if is_analytical else "FSPS"
+                    grid_sha256 = hashlib.sha256(Path(default_file).read_bytes()).hexdigest()
                     meta = {
-                        "model": model_name,
-                        "is_genuine_fsps": not is_analytical,
+                        "model": "analytical_reference",
+                        "is_genuine_fsps": False,
                         "file": str(default_file),
-                        "note": "Bundled reference grid (analytical proxy; python-fsps not installed)" if is_analytical else "Bundled reference grid",
+                        "grid_sha256": grid_sha256,
+                        "note": "Bundled reference grid (analytical proxy; python-fsps not installed)",
                     }
                     return SSPData.from_3d_grid(
                         ages=ages,
@@ -258,6 +269,7 @@ class FSPSAdapter(BaseAdapter):
             grid_3d=grid_3d,
             metadata={
                 "model": "FSPS",
+                "is_genuine_fsps": True,
                 "imf": str(self.imf_type),
                 "isochrone": self.isochrone,
                 "nebular": self.add_nebular_emission,
@@ -335,4 +347,40 @@ class FSPSAdapter(BaseAdapter):
             # fluxes_2d is shape (N_cols, N_wave), so fluxes_2d.T is shape (N_wave, N_cols)
             combined = np.column_stack([wave_angstrom, fluxes_2d.T])
             np.savetxt(f, combined, fmt="%.8e")
+
+
+class AnalyticalReferenceAdapter(FSPSAdapter):
+    """
+    Explicit adapter for SpecSynth's bundled analytical continuum reference grid.
+    Never claims genuine Fortran FSPS provenance (`is_genuine_fsps=False`).
+    """
+
+    def __init__(
+        self,
+        filepath: str | Path | None = None,
+        imf_type: int | str = "chabrier",
+        isochrone: str = "mist",
+        metallicity: float = 0.019,
+        **kwargs: Any,
+    ):
+        resolved = Path(filepath) if filepath else find_default_fsps_grid()
+        if resolved is None:
+            raise FileNotFoundError("Bundled analytical reference grid not found in sample_models/fsps/.")
+        super().__init__(
+            filepath=resolved,
+            imf_type=imf_type,
+            isochrone=isochrone,
+            metallicity=metallicity,
+            fallback_to_bundled=True,
+            allow_analytical=True,
+        )
+
+    def get_capabilities(self) -> dict[str, Any]:
+        caps = super().get_capabilities()
+        caps.update({
+            "name": "AnalyticalReferenceAdapter",
+            "is_genuine_fsps": False,
+            "is_analytical_reference": True,
+        })
+        return caps
 

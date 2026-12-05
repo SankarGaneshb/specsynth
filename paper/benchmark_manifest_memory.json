@@ -1,0 +1,93 @@
+{
+  "milestone": "Reproducible Memory & Streaming RSS Benchmark v1.0",
+  "timestamp": "2026-12-05T14:40:11Z",
+  "git_commit": "108d4637802ae5ca3405beb1097cce79a15f1c40",
+  "hardware": {
+    "platform": "Windows-11-10.0.26300-SP0",
+    "python_version": "3.13.1",
+    "cpu_count_logical": 14,
+    "total_ram_gb": 15.49
+  },
+  "streaming_synthesis_rss": [
+    {
+      "n_galaxies": 100000,
+      "chunk_size": 20000,
+      "rss_start_mb": 97.34,
+      "peak_rss_mb": 99.78,
+      "rss_delta_mb": 2.44,
+      "elapsed_seconds": 4.138
+    },
+    {
+      "n_galaxies": 500000,
+      "chunk_size": 20000,
+      "rss_start_mb": 99.78,
+      "peak_rss_mb": 99.79,
+      "rss_delta_mb": 0.0,
+      "elapsed_seconds": 13.634
+    },
+    {
+      "n_galaxies": 1000000,
+      "chunk_size": 20000,
+      "rss_start_mb": 99.79,
+      "peak_rss_mb": 99.79,
+      "rss_delta_mb": 0.0,
+      "elapsed_seconds": 26.05
+    }
+  ],
+  "streaming_catalog_ingestion_rss": {
+    "parquet": [
+      {
+        "n_galaxies": 5000,
+        "chunk_size": 2500,
+        "rss_before_mb": 101.08,
+        "rss_after_mb": 105.46,
+        "rss_delta_mb": 4.38,
+        "elapsed_seconds": 0.482
+      },
+      {
+        "n_galaxies": 25000,
+        "chunk_size": 2500,
+        "rss_before_mb": 109.41,
+        "rss_after_mb": 112.84,
+        "rss_delta_mb": 3.43,
+        "elapsed_seconds": 1.386
+      }
+    ],
+    "hdf5": [
+      {
+        "n_galaxies": 5000,
+        "chunk_size": 2500,
+        "rss_before_mb": 119.69,
+        "rss_after_mb": 119.39,
+        "rss_delta_mb": -0.29,
+        "elapsed_seconds": 0.244
+      },
+      {
+        "n_galaxies": 25000,
+        "chunk_size": 2500,
+        "rss_before_mb": 120.71,
+        "rss_after_mb": 120.22,
+        "rss_delta_mb": -0.48,
+        "elapsed_seconds": 0.874
+      }
+    ],
+    "csv": [
+      {
+        "n_galaxies": 5000,
+        "chunk_size": 2500,
+        "rss_before_mb": 120.36,
+        "rss_after_mb": 121.73,
+        "rss_delta_mb": 1.38,
+        "elapsed_seconds": 0.368
+      },
+      {
+        "n_galaxies": 25000,
+        "chunk_size": 2500,
+        "rss_before_mb": 122.34,
+        "rss_after_mb": 121.58,
+        "rss_delta_mb": -0.76,
+        "elapsed_seconds": 1.501
+      }
+    ]
+  }
+}

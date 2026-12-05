@@ -1,14 +1,18 @@
 {
-  "milestone": "TNG-JWST Scientific Validation v1.0",
-  "timestamp": "2026-11-21T21:58:31Z",
+  "milestone": "TNG-JWST Scientific Validation v1.1",
+  "timestamp": "2026-12-05T14:39:29Z",
+  "git_commit": "108d4637802ae5ca3405beb1097cce79a15f1c40",
+  "git_dirty": true,
   "hardware": {
     "platform": "win32",
     "python_version": "3.13.1",
-    "cpu_threads": 14,
-    "cpu_description": "Multi-core Workstation CPU (14 logical threads)"
+    "cpu_threads": 14
   },
   "scientific_configuration": {
     "ssp_adapter": "FSPS",
+    "is_genuine_fsps": true,
+    "grid_file": "sample_models/fsps/fsps_genuine_chabrier_mist.spec",
+    "grid_sha256": "efd7aa2e25d7c0b7c8306d671d164d2aaa3451cc0ed2b4104eb70cc3c32636ed",
     "imf": "chabrier",
     "isochrone": "mist",
     "cosmology": {
@@ -26,29 +30,38 @@
       "jwst_f277w",
       "jwst_f356w",
       "jwst_f444w"
-    ]
+    ],
+    "filter_checksums": {
+      "jwst_f090w": "58eb808d6ecc4ff698234173bab99d9e998c2ea6651fa98ff636de21d9e7ffb8",
+      "jwst_f150w": "3a47ccc4006658d4ed704283e97d914516e13c9f90e795c3ef16b06f4487c9b1",
+      "jwst_f200w": "6c1091caa32451e4f7f4426ac8598e72f16916cf35573f54e39beb0de76c3f5d",
+      "jwst_f277w": "f4fe1a9373c090af558f3772e29c3bf46be0377eb2877885c01c154585abb308",
+      "jwst_f356w": "e9682e1a21a18abb9e2f50ca34fc6a95d09ec393fedd7f98dacbf6819ef7847b",
+      "jwst_f444w": "a6582a07bafde3c6e89a1008a7e5f63dbde6d5cd2be822d51266720950083b57"
+    }
   },
   "dataset": {
     "sample_catalog": "data/examples/tng_sample/sample_catalog.parquet",
+    "sample_catalog_sha256": "5a63fac422b882a77b3d0f5ce83948b7aca31349fcc32d04c541d88a12ec67cd",
     "n_galaxies": 100,
-    "n_wavelengths": 2500
+    "n_wavelengths": 1245
   },
   "performance_telemetry": {
-    "total_elapsed_seconds": 1.18,
-    "synthesis_time_seconds": 0.112,
-    "throughput_galaxies_per_sec": 896.6,
-    "gemm_contraction_throughput_galaxies_per_sec": 1510.5,
-    "laptop_single_core_throughput_galaxies_per_sec": 446.2,
-    "measurement_boundaries": {
-      "gemm_contraction": "Pure in-memory matrix contraction stage (sfh @ ssp with dust attenuation) on multi-threaded workstation CPU: 1,510.5 gal/s",
-      "full_pipeline_workstation": "End-to-end pipeline synthesis (SFH -> Dust -> IGM -> Distance Dimming -> Filter Projection) on multi-core workstation CPU: 896.6 gal/s",
-      "full_pipeline_laptop": "End-to-end pipeline synthesis on single-core / battery-constrained laptop CPU: 446.2 gal/s"
-    }
+    "total_elapsed_seconds": 90.64,
+    "synthesis_time_seconds": 0.222,
+    "throughput_galaxies_per_sec": 451.0
   },
   "numerical_accuracy": {
-    "max_relative_error": 4.76623133922837e-08,
-    "mean_relative_error": 1.0280114142824505e-08,
-    "rmse": 5.585084880988486e-23,
+    "max_relative_error": 5.529913383741358e-08,
+    "mean_relative_error": 1.247844809390448e-08,
+    "rmse": 8.642680432905825e-26,
+    "status": "PASS"
+  },
+  "independent_photometric_reference": {
+    "method": "2000-node Gauss-Legendre FLRW + independent photon-weighted trapezoid + AB magnitude",
+    "max_relative_flux_error": 0.0008339218688903395,
+    "max_abs_delta_mag": 0.0007662482157826389,
+    "mean_abs_delta_mag": 2.2914838982757146e-05,
     "status": "PASS"
   },
   "quality_audit": {

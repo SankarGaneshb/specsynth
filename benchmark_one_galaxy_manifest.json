@@ -1,7 +1,7 @@
 {
   "manifest_version": "1.0.0",
-  "timestamp_utc": "2026-11-26T13:23:26.171903+00:00",
-  "git_commit": "8e36648d7bad3959cdd8ed32c0232f0370fec461",
+  "timestamp_utc": "2026-12-05T14:58:57.845513+00:00",
+  "git_commit": "108d4637802ae5ca3405beb1097cce79a15f1c40",
   "environment": {
     "python_version": "3.13.1",
     "platform": "Windows-11-10.0.26300-SP0",
@@ -24,11 +24,11 @@
     }
   },
   "sps_engine": {
-    "name": "analytical_reference",
+    "name": "FSPS",
     "version": "3.2",
-    "is_genuine": false,
-    "grid_file": "C:\\Users\\bsank\\specsynth\\sample_models\\fsps\\fsps_full_chabrier_mist.spec",
-    "grid_sha256": "f842dbfb8941d27e3b6b78aebc04bb6a7556aba05cabc6bd7f2d1f49de2cc576"
+    "is_genuine": true,
+    "grid_file": "sample_models/fsps/fsps_genuine_chabrier_mist.spec",
+    "grid_sha256": "efd7aa2e25d7c0b7c8306d671d164d2aaa3451cc0ed2b4104eb70cc3c32636ed"
   },
   "physics": {
     "dust_model": "charlot_fall_2000",
@@ -50,14 +50,14 @@
     }
   },
   "photometry_summary": {
-    "jwst_f090w": 17.6495,
-    "jwst_f150w": 17.6075,
-    "jwst_f200w": 17.8131,
-    "jwst_f277w": 18.1874,
-    "jwst_f356w": 18.5547,
-    "jwst_f444w": 18.9208
+    "jwst_f090w": 24.7711,
+    "jwst_f150w": 24.3318,
+    "jwst_f200w": 24.1388,
+    "jwst_f277w": 23.9722,
+    "jwst_f356w": 23.9615,
+    "jwst_f444w": 24.2696
   },
   "reproducibility": {
-    "code_snippet": "# SpecSynth Deterministic Reproduction Script\n# Galaxy: tng100_subhalo_009873 (z = 0.9985)\nfrom specsynth.adapters.fsps import FSPSAdapter\nfrom specsynth.cosmology import FlatLambdaCDM\nfrom specsynth.contracts.photometry import SyntheticObservationContract\n\n# 1. Cosmology\ncosmo = FlatLambdaCDM(H0=67.74, Om0=0.3089)\n\n# 2. Physics & Engine: analytical_reference 3.2\n# Input grid SHA-256: f842dbfb8941d27e3b6b78aebc04bb6a7556aba05cabc6bd7f2d1f49de2cc576\nprint(\"Target Galaxy: tng100_subhalo_009873, Log(M*/Msun) = 9.249207496643066\")\n"
+    "code_snippet": "# SpecSynth Deterministic Reproduction Script\n# Galaxy: tng100_subhalo_009873 (z = 0.9985)\nfrom specsynth.adapters.fsps import FSPSAdapter\nfrom specsynth.cosmology import FlatLambdaCDM\nfrom specsynth.contracts.photometry import SyntheticObservationContract\n\n# 1. Cosmology\ncosmo = FlatLambdaCDM(H0=67.74, Om0=0.3089)\n\n# 2. Physics & Engine: FSPS 3.2\n# Input grid SHA-256: efd7aa2e25d7c0b7c8306d671d164d2aaa3451cc0ed2b4104eb70cc3c32636ed\nprint(\"Target Galaxy: tng100_subhalo_009873, Log(M*/Msun) = 9.249207496643066\")\n"
   }
 }

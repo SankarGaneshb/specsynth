@@ -94,18 +94,22 @@ def cmd_make_ssp(a, client: Client):
             "flux_key": a.flux_key,
         }
     elif adapter_name == "fsps":
-        from specsynth.adapters.fsps import find_default_fsps_grid
         input_f = getattr(a, "input_file", None)
-        if not input_f:
-            default_grid = find_default_fsps_grid()
-            if default_grid:
-                input_f = str(default_grid)
         adapter_kwargs = {
             "filepath": input_f,
             "imf_type": a.imf,
             "isochrone": a.isochrone,
             "add_nebular_emission": a.nebular,
-            "fallback_to_bundled": True,
+            "fallback_to_bundled": False,
+            "allow_analytical": False,
+        }
+    elif adapter_name == "analytical_reference":
+        from specsynth.adapters.fsps import find_default_fsps_grid
+        input_f = getattr(a, "input_file", None) or find_default_fsps_grid()
+        adapter_kwargs = {
+            "filepath": str(input_f) if input_f else None,
+            "imf_type": a.imf,
+            "isochrone": a.isochrone,
         }
 
     print(f"Loading SSP library using adapter: '{adapter_name}'...")
@@ -512,8 +516,14 @@ def cmd_synth(a, client: Client):
         )
         main_name = "photometry" if "photometry" in arrays else "spectra"
         main_da = arrays[main_name]
-        static_arrays = {k: v for k, v in arrays.items() if k != main_name}
+        batched_redshift = arrays.get("redshift") if ("redshift" in arrays and hasattr(arrays["redshift"], "chunks") and len(arrays["redshift"].chunks[0]) > batch_chunks) else None
+        static_arrays = {
+            k: v for k, v in arrays.items()
+            if k != main_name and not (k == "redshift" and batched_redshift is not None)
+        }
         write_many_batched(client, out, static_arrays, main_name, main_da, batch_chunks, metadata=metadata)
+        if batched_redshift is not None:
+            write_many_batched(client, out, {}, "redshift", batched_redshift, batch_chunks, metadata=None)
     else:
         write_many(client, out, arrays, metadata=metadata)
     dt = max(time.time() - t0, 0.001)
@@ -1009,7 +1019,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument(
         "--adapter",
         default="analytical",
-        choices=["analytical", "toy", "benchmark", "bc03", "bpass", "emiles", "fits", "fsps"],
+        choices=["analytical", "analytical_reference", "toy", "benchmark", "bc03", "bpass", "emiles", "fits", "fsps"],
         help="Model adapter: 'analytical'/'toy' (built-in analytical benchmark grid), 'bc03', 'bpass', 'emiles', 'fits' (or HDF5), 'fsps'",
     )
     # Toy model options

@@ -70,9 +70,9 @@ def validate_one_galaxy(subhalo_target_id: str = "tng100_subhalo_009873") -> dic
     tau_birth = float(pydict["tau_birth"][idx])
     sfr = float(pydict["sfr"][idx])
 
-    # 2. Load genuine or reference FSPS grid
-    grid_path = find_default_fsps_grid()
-    assert grid_path and grid_path.exists(), f"FSPS grid not found at {grid_path}"
+    # 2. Load genuine FSPS grid (no silent analytical fallback)
+    grid_path = Path(__file__).parents[1] / "sample_models" / "fsps" / "fsps_genuine_chabrier_mist.spec"
+    assert grid_path.exists(), f"Genuine FSPS grid not found at {grid_path}"
     adapter = FSPSAdapter(filepath=grid_path)
     ssp_data = adapter.load()
 

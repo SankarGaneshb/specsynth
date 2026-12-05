@@ -10,7 +10,7 @@
     "machine": "AMD64",
     "numpy_version": "2.5.4",
     "astropy_version": "8.0.2",
-    "timestamp_utc": "2026-12-03T10:37:52Z"
+    "timestamp_utc": "2026-12-05T14:59:00Z"
   },
   "criteria_results": {
     "criterion_1_genuine_external_engine": {
@@ -20,7 +20,7 @@
       "data_mode": "genuine_external_engine",
       "grid_shape": [
         25,
-        2500
+        1245
       ]
     },
     "criterion_2_photometric_parity": {
@@ -57,7 +57,7 @@
     "criterion_6_automated_test_suite": {
       "passed": true,
       "exit_code": 0,
-      "pytest_output_lines": 17
+      "pytest_output_lines": 18
     },
     "criterion_7_mock_fixture_quarantine": {
       "passed": true,

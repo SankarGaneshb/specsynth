@@ -22,7 +22,7 @@ from specsynth.adapters.conformance import (
 )
 from specsynth.adapters.emiles import EMILESAdapter
 from specsynth.adapters.fits_grid import FITSGridAdapter
-from specsynth.adapters.fsps import FSPSAdapter
+from specsynth.adapters.fsps import AnalyticalReferenceAdapter, FSPSAdapter
 from specsynth.adapters.toy import ToyAdapter, build_toy_ssp, planck
 
 logger = logging.getLogger("specsynth.adapters")
@@ -38,6 +38,7 @@ __all__ = [
     "EMILESAdapter",
     "FITSGridAdapter",
     "FSPSAdapter",
+    "AnalyticalReferenceAdapter",
     "get_adapter",
     "register_adapter",
     "unregister_adapter",
@@ -169,6 +170,7 @@ register_adapter("bpass", BPASSAdapter, aliases=["bpass2", "bpass_v2"])
 register_adapter("emiles", EMILESAdapter, aliases=["e-miles", "miles"])
 register_adapter("fits", FITSGridAdapter, aliases=["fits_grid", "hdf5", "npz"])
 register_adapter("fsps", FSPSAdapter)
+register_adapter("analytical_reference", AnalyticalReferenceAdapter)
 
 
 def get_adapter(name: str, **kwargs) -> BaseAdapter:

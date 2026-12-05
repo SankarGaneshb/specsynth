@@ -55,3 +55,15 @@ def test_print_benchmark_summary(capsys):
     assert "SINGLE-NODE ACCELERATION" in captured.out
     assert "DISTRIBUTED SCALING" in captured.out
     assert "CLOUD ECONOMICS" in captured.out
+
+
+def test_streaming_catalog_peak_rss_bounded():
+    """Verify streaming catalog ingestion keeps RSS bounded across Parquet, HDF5, and CSV."""
+    from scripts.benchmark_memory_rss import measure_streaming_catalog_rss
+
+    results = measure_streaming_catalog_rss(sizes=(200, 1000), chunk_size=200)
+    assert set(results.keys()) == {"parquet", "hdf5", "csv"}
+    for fmt, entries in results.items():
+        assert len(entries) == 2
+        for entry in entries:
+            assert entry["rss_delta_mb"] < 150.0, f"{fmt} RSS delta exceeded bound: {entry}"

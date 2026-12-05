@@ -43,6 +43,11 @@ from specsynth.filters import flux_to_ab_mag
 from cb2026_engine import CB2026Engine
 from external_adapter import CB2026Adapter
 from fsps_external_adapter import FSPSExternalAdapter
+from run_genuine_external_workflow import (
+    DEFAULT_GENUINE_FSPS_GRID,
+    DEFAULT_GENUINE_FSPS_SHA256,
+    run_genuine_conformance_workflow,
+)
 from run_genuine_external_workflow import run_genuine_conformance_workflow
 
 
@@ -79,15 +84,20 @@ def verify_issue_28_acceptance() -> dict[str, Any]:
     # Criterion 1: Genuinely External Engine (Not Mock)
     # -------------------------------------------------------------------------
     print("[Criterion 1] Verifying external engine is genuine and non-procedural...")
-    adapter = FSPSExternalAdapter()
+    adapter = FSPSExternalAdapter(
+        filepath=DEFAULT_GENUINE_FSPS_GRID,
+        expected_sha256=DEFAULT_GENUINE_FSPS_SHA256,
+    )
     caps = adapter.get_capabilities()
     ssp_data = adapter.load()
     c1_passed = (
         caps.get("is_mock") is False
         and caps.get("data_mode") == "genuine_external_engine"
         and caps.get("scientific_validation") is True
+        and ssp_data.metadata.get("is_genuine_fsps") is True
+        and ssp_data.metadata.get("grid_sha256") == DEFAULT_GENUINE_FSPS_SHA256
         and len(ssp_data.ages) == 25
-        and len(ssp_data.wave) == 2500
+        and len(ssp_data.wave) >= 1200
         and np.all(ssp_data.ssp >= 0.0)
     )
     results["criterion_1_genuine_external_engine"] = {

@@ -19,7 +19,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from specsynth.adapters.fsps import FSPSAdapter, find_default_fsps_grid
+from specsynth.adapters.fsps import AnalyticalReferenceAdapter, FSPSAdapter, find_default_fsps_grid
 from specsynth.core import attenuation_curve, synth_block
 from specsynth.cosmology import (
     C_KM_S,
@@ -50,22 +50,26 @@ NIRCAM_SIX_FILTERS = ["jwst_f090w", "jwst_f150w", "jwst_f200w", "jwst_f277w", "j
 # D01: FSPS Spectral Agreement
 # --------------------------------------------------------------------------
 def test_d01_fsps_spectral_agreement():
-    """Verify FSPS adapter loads wide-wavelength grid faithfully."""
-    ref_grid = find_default_fsps_grid()
-    assert ref_grid is not None, "FSPS reference grid file must be present"
+    """Verify genuine FSPS grid and analytical reference grid load with strict truth-in-labeling."""
+    genuine_grid = Path(__file__).parents[1] / "sample_models" / "fsps" / "fsps_genuine_chabrier_mist.spec"
+    assert genuine_grid.is_file(), "Genuine FSPS grid file must be present"
 
-    adapter = FSPSAdapter(filepath=ref_grid, metallicity=0.019)
+    adapter = FSPSAdapter(filepath=genuine_grid, metallicity=0.019)
     ssp = adapter.load()
 
-    # Check grid structure
     assert ssp.ssp.ndim == 2
-    assert len(ssp.wave) >= 2000
+    assert len(ssp.wave) >= 1200
     assert ssp.wave[0] <= 100.0, "Must cover extreme UV down to <= 100 A"
     assert ssp.wave[-1] >= 55000.0, "Must cover mid-IR out to >= 5.5 um"
-
-    # Physical checks: non-negative flux, non-zero total luminosity
+    assert ssp.metadata.get("is_genuine_fsps") is True
     assert np.all(ssp.ssp >= 0.0), "Fluxes must be non-negative"
     assert np.all(np.isfinite(ssp.ssp)), "Fluxes must be finite"
+
+    # Analytical reference grid must only load via AnalyticalReferenceAdapter (is_genuine_fsps=False)
+    ref_grid = find_default_fsps_grid()
+    assert ref_grid is not None
+    ana_ssp = AnalyticalReferenceAdapter(filepath=ref_grid).load()
+    assert ana_ssp.metadata.get("is_genuine_fsps") is False
 
 
 # --------------------------------------------------------------------------
@@ -258,12 +262,67 @@ def test_d08_repeatability_and_determinism():
 
 
 def test_filter_metadata_sha256_authenticity():
-    """Verify calibrated filters have authentic SHA-256 and no synthetic 'c0ffee...' fallbacks."""
-    for fname in NIRCAM_SIX_FILTERS:
+    """Verify all 16 calibrated filters have authentic SHA-256 and pass integrity verification."""
+    chk = verify_filter_registry()
+    assert len(chk) == 16
+    for fname, ok in chk.items():
+        assert ok is True, f"Filter {fname} failed SHA-256 registry verification"
         flt = get_filter(fname)
         assert hasattr(flt, "sha256")
         assert flt.sha256 != "c0ffee1234567890abcdef1234567890c0ffee1234567890abcdef1234567890"
         if flt.is_calibrated:
             assert len(flt.sha256) == 64
             assert all(c in "0123456789abcdef" for c in flt.sha256.lower())
+
+
+def test_independent_photometry_and_distance_dimming():
+    """Verify per-galaxy redshift, distance dimming, and AB magnitude against independent quadrature."""
+    from scripts.validate_tng_jwst import _independent_photometry_and_ab
+    from specsynth.cosmology import project_per_galaxy_photometry_chunk
+
+    wave_rest = np.geomspace(500.0, 60000.0, 2000)
+    z_arr = np.array([0.5, 1.5, 3.0], dtype=np.float64)
+    # Smooth power-law rest-frame spectra
+    spec_rest = np.array([
+        1e6 * (wave_rest / 5500.0) ** (-1.5),
+        5e5 * (wave_rest / 5500.0) ** (-0.5),
+        2e6 * (wave_rest / 5500.0) ** (-2.0),
+    ], dtype=np.float64)
+
+    filter_data = []
+    raw_curves = []
+    pivots = []
+    for fname in NIRCAM_SIX_FILTERS:
+        flt = get_filter(fname)
+        norm = np.trapezoid(flt.transmission * flt.wave, flt.wave)
+        filter_data.append((fname, flt.wave, flt.transmission, norm))
+        raw_curves.append((fname, flt.wave, flt.transmission))
+        pivots.append(flt.pivot_wavelength)
+
+    prod_flux = project_per_galaxy_photometry_chunk(
+        spec_block=spec_rest,
+        z_block=z_arr,
+        wave_rest=wave_rest,
+        filter_data=filter_data,
+        apply_igm=True,
+        distance_dimming=True,
+        input_units="lsun",
+        cosmo=TNG_COSMOLOGY,
+    )
+    indep_flux, indep_ab = _independent_photometry_and_ab(
+        spec_rest_64=spec_rest,
+        z_arr_64=z_arr,
+        wave_rest_64=wave_rest,
+        filter_curves=raw_curves,
+        H0=TNG_COSMOLOGY.H0,
+        Om0=TNG_COSMOLOGY.Om0,
+    )
+
+    rel_err = np.max(np.abs(prod_flux - indep_flux) / np.maximum(indep_flux, 1e-35))
+    assert rel_err < 1e-3, f"Independent photometric flux divergence too large: {rel_err:.2e}"
+
+    for j, piv in enumerate(pivots):
+        f_nu = prod_flux[:, j] * (piv ** 2) / C_AA_S
+        prod_ab = -2.5 * np.log10(np.maximum(f_nu, 1e-40)) - 48.60
+        assert np.max(np.abs(prod_ab - indep_ab[:, j])) < 0.002
 

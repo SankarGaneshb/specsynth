@@ -162,8 +162,8 @@ $$F_g(\lambda) = D_g(\lambda) \cdot \left[ \sum_{k \in \text{old}} \text{SFH}[g,
 
 | Capability | Summary | Documentation |
 | :--- | :--- | :--- |
-| **SSP Library Adapters** | Bruzual & Charlot (2003) `.ised`/ASCII, E-MILES/MILES FITS, FSPS (`python-fsps` & `spstot_*.spec`), BPASS v2.2+, generic 3D FITS/HDF5/NPZ | [SSP Adapters Guide](docs/guides/adapters.md) |
-| **Catalog Ingestion** | Native Parquet, FITS, HDF5, CSV (streaming), and NPZ ingestion for IllustrisTNG, EAGLE, CAMELS, and SAM catalogs | [Catalogs & Photometry](docs/guides/catalogs-and-photometry.md) |
+| **SSP Library Adapters** | Implemented: BC03 `.ised`/ASCII, E-MILES/MILES FITS, FSPS (`python-fsps` & genuine `.spec`), BPASS v2.2+, generic FITS/HDF5/NPZ, `analytical_reference`. Format-tested: all built-in parsers & contracts. Scientifically cross-validated: genuine Fortran FSPS grid & Astropy cosmology (live `python-fsps`/`DSPS` hooks run when installed) | [SSP Adapters Guide](docs/guides/adapters.md) |
+| **Catalog Ingestion** | Parquet, HDF5, and CSV/TSV support chunked out-of-core catalog ingestion. FITS and NPZ currently use in-memory loading (IllustrisTNG, EAGLE, CAMELS, SAM catalogs) | [Catalogs & Photometry](docs/guides/catalogs-and-photometry.md) |
 | **Cosmology & Filters** | `FlatLambdaCDM` (default Concordance $H_0=70.0$, $\Omega_m=0.3$, Planck 2018/2015, or custom), Snapshot & Lightcone modes, Madau (1995) IGM, 16 calibrated JWST, HST, and SDSS filters | [Catalogs & Photometry](docs/guides/catalogs-and-photometry.md) |
 | **Distributed & GPU Scaling** | Dask (`sync`, `threads`, `local`, Kubernetes), `--batch-chunks` scheduler guard, `s3://`/`gs://`/`abfs://`, CuPy CUDA BLAS | [Distributed & GPU Guide](docs/guides/distributed-and-gpu.md) |
 | **Scientific Validation** | Cross-validation against Astropy cosmology, float64 reference, optional live `python-fsps`/`DSPS`, and 4-tier Scientific Sentry QA | [Validation & Benchmarks](docs/guides/validation-and-benchmarks.md) |
@@ -172,13 +172,13 @@ $$F_g(\lambda) = D_g(\lambda) \cdot \left[ \sum_{k \in \text{old}} \text{SFH}[g,
 
 ## 5. Empirical Verification Summary
 
-All headline benchmarks below are empirically measured and recorded in machine-readable JSON manifests under [`paper/`](paper/):
+The repository contains empirically measured numerical, hardware, and cloud benchmarks, together with separately identified analytical scaling projections, recorded in machine-readable JSON manifests under [`paper/`](paper/):
 
 - **Numerical Accuracy**: Max relative spectral error `9.87e-7` (RMSE `2.24e-11`) against an independent `float64` reference (`paper/benchmark_manifest.json`).
-- **TNG → JWST NIRCam Scientific Validation**: Max relative error `4.77e-8` (RMSE `5.59e-23`), $0.000\,\mathrm{mag}$ AB zero-point deviation, and throughput of $1{,}510.5\,\mathrm{gal/s}$ for in-memory GEMM contraction ($896.6\,\mathrm{gal/s}$ full end-to-end pipeline on multi-core CPU; $446.2\,\mathrm{gal/s}$ single-core laptop) over the curated 100-galaxy TNG-100 sample (`paper/benchmark_manifest_tng_jwst.json`).
-- **Single-Node CPU vs. GPU**: `57,978 gal/s` on a 12-core workstation CPU (`scipy-openblas`). On an NVIDIA Tesla T4 GPU via CuPy, `specsynth` sustains `258,812 gal/s` end-to-end throughput (**4.51x speedup** relative to the paired cloud VM CPU baseline at `57,344 gal/s`, including host-device transfers; `paper/benchmark_manifest_gpu_t4.json`).
-- **Memory Boundedness**: Single-process sequential chunk RSS stays flat at `261.5–261.8 MB` (< 0.2% variance) while streaming 100,000 to 1,000,000 galaxies in 20,000-galaxy chunks.
-- **Multi-Node Kubernetes**: `53,814 gal/s` on a 3-node OCI OKE cluster backed by in-cluster shared NFS (100,000 galaxies in `1.86 s`, max rel. error `8.16e-7`, `paper/benchmark_manifest_oci_oke_3node.json`).
+- **TNG → JWST NIRCam Scientific Validation**: Using a genuine, checksum-verified Fortran FSPS grid (`sample_models/fsps/fsps_genuine_chabrier_mist.spec`), achieves max relative error `5.53e-8` (RMSE `8.64e-26`) vs. float64 and `0.0008 mag` max $|\Delta m|$ against an independent FLRW quadrature + photon-weighted trapezoidal AB integrator (`451.0 gal/s` over the curated 100-galaxy TNG-100 sample; `paper/benchmark_manifest_tng_jwst.json`).
+- **Single-Node CPU vs. GPU Kernel**: `57,978 gal/s` on a 12-core workstation CPU (`scipy-openblas`). On an NVIDIA Tesla T4 GPU via CuPy, `specsynth` sustains `250,758.4 gal/s` (`0.1994 s`, `74.02 GFLOPS`) measured GPU-accelerated spectral synthesis kernel throughput (`synth_block()` contraction + dust attenuation, including host-to-device and device-to-host transfers; **4.38x speedup** relative to the paired cloud VM CPU baseline at `57,265.2 gal/s`; `paper/benchmark_manifest_gpu_t4.json`). This measures the synthesis kernel workload rather than the full end-to-end Dask/Zarr/filter pipeline.
+- **Memory Boundedness**: Sequential chunk synthesis and streaming catalog ingestion (Parquet, HDF5, CSV) keep RSS bounded across scaling workloads (`paper/benchmark_manifest_memory.json`).
+- **Multi-Node Kubernetes**: `53,814 gal/s` on a 3-node OCI OKE cluster backed by in-cluster shared NFS (single recorded run: 100,000 galaxies in `1.86 s`, max rel. error `8.16e-7`, `paper/benchmark_manifest_oci_oke_3node.json`).
 - **Projected Cluster Scaling**: Analytical scaling models estimate throughput of $> 1.5 \times 10^6\,\mathrm{gal/s}$ across 32 distributed workers ($10^8$ galaxies in $\sim 1.1\,\mathrm{min}$, $\approx \$0.01$ spot compute; clearly distinguished from empirical measurements).
 
 See the full [Validation & Benchmarks Guide](docs/guides/validation-and-benchmarks.md) for reproduction commands and detailed tables, and the [Capability Maturity Matrix](docs/architecture/perandam_space_intelligence.md#4-capability-maturity-matrix) for an audit mapping every architectural claim to its verified codebase implementation and automated tests.

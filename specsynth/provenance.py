@@ -19,6 +19,18 @@ from typing import Any, Mapping
 import numpy as np
 
 
+def _normalize_grid_path(grid_path: str | Path | None) -> str | None:
+    """Return a repository-relative POSIX path (or filename) without leaking local host prefixes."""
+    if not grid_path:
+        return None
+    p = Path(grid_path)
+    repo_root = Path(__file__).resolve().parents[1]
+    try:
+        return p.resolve().relative_to(repo_root).as_posix()
+    except Exception:
+        return p.name
+
+
 def hash_file(filepath: str | Path) -> str:
     """Compute the hexadecimal SHA-256 digest of a local file."""
     p = Path(filepath)
@@ -128,7 +140,7 @@ print("Target Galaxy: {galaxy_id}, Log(M*/Msun) = {physical_parameters.get('log_
             "name": engine_name,
             "version": engine_version,
             "is_genuine": is_genuine_engine,
-            "grid_file": str(grid_path) if grid_path else None,
+            "grid_file": _normalize_grid_path(grid_path),
             "grid_sha256": grid_sha256,
         },
         "physics": {
