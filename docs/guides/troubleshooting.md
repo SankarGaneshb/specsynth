@@ -18,7 +18,7 @@ The underlying SSP library was compiled with a restricted rest-frame wavelength 
 ### Remediation:
 Compile `ssp.zarr` using the full-wavelength FSPS reference grid:
 ```bash
-python specsynth.py --base run1 make-ssp --adapter fsps --input-file sample_models/fsps/fsps_full_chabrier_mist.spec
+python specsynth.py --base run1 make-ssp --adapter fsps --input-file sample_models/fsps/fsps_genuine_chabrier_mist.spec
 ```
 
 ---

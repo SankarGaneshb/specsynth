@@ -56,8 +56,8 @@ jupyter lab notebooks/tng-jwst/01_tng_jwst_synthetic_photometry.ipynb
 For full batch simulations and cluster deployments:
 
 ```bash
-# 1. Compile FSPS reference library
-python specsynth.py --base my_tng_run make-ssp --adapter fsps --input-file sample_models/fsps/fsps_full_chabrier_mist.spec
+# 1. Compile genuine FSPS library (or use --adapter analytical_reference for the analytical grid)
+python specsynth.py --base my_tng_run make-ssp --adapter fsps --input-file sample_models/fsps/fsps_genuine_chabrier_mist.spec
 
 # 2. Ingest TNG catalog
 python specsynth.py --base my_tng_run import-catalog --input-file data/examples/tng_sample/sample_catalog.parquet

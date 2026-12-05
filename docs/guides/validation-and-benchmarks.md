@@ -41,10 +41,10 @@ Workload: 50,000 galaxies, $K = 60$, $W = 1,200$ (5 timed runs after 2 warmups; 
 | Hardware Environment | Backend | Mean Runtime | Throughput | Compute Rate | Speedup |
 | :--- | :--- | :---: | :---: | :---: | :---: |
 | **Workstation CPU** (Intel 12C/14T) | `scipy-openblas` | 0.8624 s (± 0.0577 s) | 57,978 gal/s | 17.12 GFLOPS | — |
-| **Cloud VM CPU** (Linux x86_64, 2C/4T) | `scipy-openblas` | 0.8719 s (± 0.0252 s) | 57,344 gal/s | 16.93 GFLOPS | 1.0x (baseline) |
-| **Cloud GPU** (NVIDIA Tesla T4, 15 GB) | CuPy / CUDA | **0.1932 s** (± 0.0040 s) | **258,812 gal/s** | **76.40 GFLOPS** | **4.51x** |
+| **Cloud VM CPU** (Linux x86_64, 2C/4T) | `scipy-openblas` | 0.8731 s (± 0.0157 s) | 57,265.2 gal/s | 16.90 GFLOPS | 1.0x (baseline) |
+| **Cloud GPU** (NVIDIA Tesla T4, 15 GB) | CuPy / CUDA | **0.1994 s** (± 0.0037 s) | **250,758.4 gal/s** | **74.02 GFLOPS** | **4.38x** |
 
-*Note: GPU throughput is measured end-to-end (including host-to-device memory copy, GPU GEMM contractions, dust/IGM attenuation, in-flight filter contraction, and device-to-host transfer). The 4.51x speedup is computed relative to the paired cloud VM CPU baseline.*
+*Note: Measured GPU-accelerated spectral synthesis kernel throughput using the specified synthetic SSP workload (`synth_block()` contraction + dust attenuation, including host-to-device and device-to-host transfers; not a full end-to-end Dask/Zarr/filter pipeline benchmark). The 4.38x speedup is computed relative to the paired cloud VM CPU baseline.*
 
 #### Kaggle Tesla T4 GPU Benchmark & CI Integration
 Because standard GitHub Actions runners provide CPU-only execution, `specsynth` integrates with Kaggle's cloud GPU infrastructure via an automated orchestration pipeline (`scripts/run_kaggle_gpu.py` and `.github/workflows/kaggle-gpu.yml`):
@@ -96,12 +96,12 @@ Evaluated on the curated 100-galaxy IllustrisTNG demonstration sample ($z \in [0
 
 | Metric | Measured Value | Scientific Tolerance | Status |
 | :--- | :---: | :---: | :---: |
-| **Max Relative Flux Error** | `4.77e-08` | `< 5.0e-04` | **PASS** |
-| **Mean Relative Flux Error** | `1.03e-08` | `< 1.0e-05` | **PASS** |
-| **Photometric RMSE** | `5.59e-23 erg/s/cm^2/A` | — | **PASS** |
-| **Max Photometric Residual** | `5.17e-08 mag` | `< 0.005 mag` | **PASS** |
+| **Max Relative Flux Error** | `5.53e-08` | `< 5.0e-04` | **PASS** |
+| **Mean Relative Flux Error** | `1.25e-08` | `< 1.0e-05` | **PASS** |
+| **Photometric RMSE** | `8.64e-26 erg/s/cm^2/A` | — | **PASS** |
+| **Independent Photometric AB $\|\Delta m\|$** | `0.0008 mag` | `< 0.005 mag` | **PASS** |
 | **Flat $f_\nu$ AB Zero-Point Error** | `0.000 mag` | `< 0.0005 mag` | **PASS** |
-| **Synthesis Throughput (Single Core)** | `1,510.5 gal/s` | `> 200 gal/s` | **PASS** |
+| **Full Pipeline Throughput (Workstation CPU)** | `451.0 gal/s` | `> 200 gal/s` | **PASS** |
 | **Interactive Notebook Runtime** | `2.04 seconds` | `≤ 5.0 seconds` | **PASS** |
 | **Sentry Pristine Fraction** | `100.0%` (100/100) | `> 95%` | **PASS** |
 
