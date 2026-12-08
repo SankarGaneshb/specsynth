@@ -77,10 +77,10 @@ export const Navbar: React.FC<NavbarProps> = React.memo(({
             </span>
           </div>
           <div className="hidden 2xl:flex items-center text-xs text-slate-400 pl-3 border-l border-cosmos-700 whitespace-nowrap">
-            <span title="Active survey/calibration dataset view with FSPS + JWST NIRCam forward-modeling">
+            <span title="Active calibration/mock dataset view using analytical_reference proxy + JWST NIRCam forward-modeling">
               {datasetId === 'tng_100'
-                ? 'TNG-100 Calibration · FSPS + NIRCam'
-                : 'GOODS-S Deep Mock · FSPS + NIRCam'}
+                ? 'TNG-100 Calibration · Analytical Proxy + NIRCam'
+                : 'GOODS-S Deep Mock · Analytical Proxy + NIRCam'}
             </span>
           </div>
         </div>

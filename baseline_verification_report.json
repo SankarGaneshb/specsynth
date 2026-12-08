@@ -1,6 +1,6 @@
 {
   "baseline_sha": "8e36648d7bad3959cdd8ed32c0232f0370fec461",
-  "tested_commit_sha": "108d4637802ae5ca3405beb1097cce79a15f1c40",
+  "tested_commit_sha": "54bb372dfb095613328eb1989088e02e837523ac",
   "tested_branch": "main",
   "is_shallow_clone": false,
   "status": "CONFORMANT",
@@ -49,8 +49,8 @@
     {
       "file_path": "specsynth/adapters/__init__.py",
       "change_type": "M",
-      "lines_added": 10,
-      "lines_deleted": 0,
+      "lines_added": 13,
+      "lines_deleted": 1,
       "milestone": "P0",
       "issue": "#14",
       "feature": "Dynamic adapter plugin registry and entry-point discovery"
@@ -67,8 +67,8 @@
     {
       "file_path": "specsynth/adapters/fsps.py",
       "change_type": "M",
-      "lines_added": 112,
-      "lines_deleted": 21,
+      "lines_added": 180,
+      "lines_deleted": 41,
       "milestone": "P1",
       "issue": "#15",
       "feature": "Authentic FSPS ASCII spectral grid loader and exporter"
@@ -76,8 +76,8 @@
     {
       "file_path": "specsynth/cli.py",
       "change_type": "M",
-      "lines_added": 0,
-      "lines_deleted": 0,
+      "lines_added": 18,
+      "lines_deleted": 8,
       "milestone": "P0",
       "issue": "#47",
       "feature": "Enforce FSPS provenance gate and batch lightcone redshift output"
@@ -166,8 +166,8 @@
     {
       "file_path": "specsynth/data/filters/filter_manifest.json",
       "change_type": "M",
-      "lines_added": 0,
-      "lines_deleted": 0,
+      "lines_added": 129,
+      "lines_deleted": 17,
       "milestone": "P2",
       "issue": "#47",
       "feature": "Extended STScI/SVO filter throughput provenance metadata"
@@ -193,7 +193,7 @@
     {
       "file_path": "specsynth/governance/baseline_verifier.py",
       "change_type": "A",
-      "lines_added": 709,
+      "lines_added": 719,
       "lines_deleted": 0,
       "milestone": "P6",
       "issue": "#29",
@@ -220,7 +220,7 @@
     {
       "file_path": "specsynth/provenance.py",
       "change_type": "A",
-      "lines_added": 160,
+      "lines_added": 172,
       "lines_deleted": 0,
       "milestone": "P1",
       "issue": "#15",
@@ -270,10 +270,10 @@
     "python_version": "3.13.1",
     "git_available": true
   },
-  "timestamp_utc": "2026-12-05T14:59:23Z",
+  "timestamp_utc": "2026-12-08T11:23:39Z",
   "mode": "historical",
   "evidence_lineage": {
-    "tested_implementation_commit": "108d4637802ae5ca3405beb1097cce79a15f1c40",
+    "tested_implementation_commit": "54bb372dfb095613328eb1989088e02e837523ac",
     "baseline_commit": "8e36648d7bad3959cdd8ed32c0232f0370fec461",
     "lineage_note": "tested_commit_sha identifies the exact implementation commit audited against the frozen P0 baseline. If a subsequent chore(evidence) commit records updated report JSONs without altering source files, that evidence commit's parent is tested_commit_sha."
   }
