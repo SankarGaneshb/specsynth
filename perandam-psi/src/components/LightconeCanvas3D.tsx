@@ -275,6 +275,7 @@ export const LightconeCanvas3D: React.FC<LightconeCanvas3DProps> = ({
   const [autoRotate, setAutoRotate] = useState<boolean>(false);
   const [isControlsOpen, setIsControlsOpen] = useState<boolean>(false);
   const [isTreeCardCollapsed, setIsTreeCardCollapsed] = useState<boolean>(true);
+  const [webglError, setWebglError] = useState<string | null>(null);
 
   // Lineage / Evolutionary Trajectory State
   const [showLineage, setShowLineage] = useState<boolean>(true);
@@ -345,6 +346,7 @@ export const LightconeCanvas3D: React.FC<LightconeCanvas3DProps> = ({
       });
     } catch (err) {
       console.warn('[PerandamΨ] WebGL context creation failed in LightconeCanvas3D:', err);
+      setWebglError('WebGL 3D context is unavailable in this browser or headless environment. Switch to 2D Sky mode to explore the field.');
       return;
     }
 
@@ -1752,6 +1754,14 @@ export const LightconeCanvas3D: React.FC<LightconeCanvas3DProps> = ({
           </div>
           <div className="mt-2 text-[10px] text-amber-400 text-center font-medium">
             Evolutionary Lineage Node (Main Branch)
+          </div>
+        </div>
+      )}
+      {webglError && (
+        <div role="alert" className="absolute inset-0 z-40 flex items-center justify-center bg-cosmos-950/90 p-6">
+          <div className="max-w-md rounded-xl border border-amber-500/40 bg-cosmos-900 p-5 text-center shadow-2xl">
+            <h3 className="text-sm font-bold text-amber-300 mb-2">3D WebGL Renderer Unavailable</h3>
+            <p className="text-xs text-slate-300 leading-relaxed">{webglError}</p>
           </div>
         </div>
       )}

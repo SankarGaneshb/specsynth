@@ -418,8 +418,18 @@ def run_bridge_server(
     resolved_token = token or os.environ.get("SPECSYNTH_BRIDGE_TOKEN")
     if allow_remote and not resolved_token:
         import secrets
+        import tempfile
         resolved_token = secrets.token_hex(16)
-        print(f"[SECURITY WARNING] Binding to remote interface {host} without user token. Generated ephemeral token: {resolved_token}")
+        token_file = Path(tempfile.gettempdir()) / "specsynth_bridge_ephemeral_token"
+        token_file.write_text(resolved_token, encoding="utf-8")
+        try:
+            os.chmod(token_file, 0o600)
+        except OSError:
+            pass
+        print(
+            f"[SECURITY WARNING] Binding to remote interface {host} without user token. "
+            f"Generated ephemeral token ({resolved_token[:6]}...) written to restricted file: {token_file}"
+        )
 
     BridgeHTTPHandler.server_instance = SpecsynthMCPServer()
     BridgeHTTPHandler.auth_token = resolved_token

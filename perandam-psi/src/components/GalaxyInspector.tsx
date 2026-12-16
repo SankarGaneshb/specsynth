@@ -279,8 +279,25 @@ export const GalaxyInspector: React.FC<GalaxyInspectorProps> = ({
   // Scientific Extrapolation check (outside standard simulation calibration bounds)
   const isExtrapolatedRegime = currentZ > 8.0 || currentAv > 2.5;
 
+  // Guard against observed-photometry-only records lacking a rest-frame SED
+  const hasRestFrameSed = Boolean(
+    originGalaxy.sed &&
+    originGalaxy.sed.length >= 10 &&
+    originGalaxy.sed_frame !== 'observed'
+  );
+
   // Recompute in-flight forward model (D_L(z) distance dimming, Charlot & Fall dust, Madau IGM, filter integration)
   const activeForwardModel = useMemo(() => {
+    if (!hasRestFrameSed) {
+      return {
+        sedObs: originGalaxy.sed || [],
+        fluxes: originGalaxy.fluxes || {},
+        mags: originGalaxy.mags || {},
+        magErrs: originGalaxy.mag_errs || {},
+        snr: originGalaxy.snr || {},
+        apparentMag: originGalaxy.apparent_mag ?? 25.0,
+      };
+    }
     return forwardModelGalaxy(
       originGalaxy.sed,
       baselineZ,
@@ -289,7 +306,7 @@ export const GalaxyInspector: React.FC<GalaxyInspectorProps> = ({
       currentAv,
       filters
     );
-  }, [originGalaxy.sed, baselineZ, currentZ, baselineAv, currentAv, filters]);
+  }, [hasRestFrameSed, originGalaxy.sed, originGalaxy.fluxes, originGalaxy.mags, baselineZ, currentZ, baselineAv, currentAv, filters]);
 
   // Atomically select backend results when live_backend is active and fingerprint matches, else browser calculation
   const currentFluxes = (hasValidBackendResult && backendCalculation?.fluxes && Object.keys(backendCalculation.fluxes).length > 0)

@@ -238,7 +238,7 @@ print(f"Verified ${galaxy.id} synthesized fluxes (erg/s/cm2/A): {phot}")
         {/* Footer */}
         <div className="p-3 border-t border-cosmos-800 bg-cosmos-950/80 flex items-center justify-between">
           <span className="text-[11px] text-slate-400">
-            Export format compatible with STScI APT v2024.3+
+            Heuristic planning summary — verify coordinates, visibility &amp; ETC in STScI APT / jwst_gtvt
           </span>
           <button
             onClick={handleCopy}

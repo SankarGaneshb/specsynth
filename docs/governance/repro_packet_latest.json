@@ -1,9 +1,9 @@
 {
   "schema_version": "1.0.0",
   "repro_id": "REPRO-01",
-  "generated_utc": "2026-12-16T12:39:49Z",
+  "generated_utc": "2026-12-16T13:16:14Z",
   "git": {
-    "commit_sha": "168e3b8251b05ea8fbe330b59fdf36c0567f8b42",
+    "commit_sha": "b70b73f23f1a7077e5568d8ac4bd91310a54f21c",
     "branch": "feat/issue-50-51-validation"
   },
   "environment": {
@@ -48,7 +48,7 @@
     },
     "perandam_psi_js_tests": {
       "exit_code": 0,
-      "passed": 50,
+      "passed": 51,
       "failed": 0
     },
     "forward_baseline_verifier": {

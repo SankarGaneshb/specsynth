@@ -32,6 +32,13 @@
 
 ---
 
+## 2.5 Pre-Release 10-Parameter × 5-Persona Internal Gate (`RP-01`–`RP-10`)
+
+All 10 parameters in [`perandam_review_rubric.md`](perandam_review_rubric.md) achieved **`>= 4`** across all 5 personas (`persona-reviewer`, `APPROVE`, `Redaction Check: PASS`, `REPRO-01`: `62` Python passed / `1` skipped `python-fsps`, `51/51` PerandamΨ JS tests passed, `FORWARD_VERIFIED`):
+- `RP-01`–`RP-10` lowest rating across Personas 1–5: **`4`** (0 open `P0`/`P1`/`P2` findings).
+
+---
+
 ## 3. External Reviewer Sign-Off Record (HIL Gate G5 & G1)
 
 > [!NOTE]
