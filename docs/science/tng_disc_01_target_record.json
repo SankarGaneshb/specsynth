@@ -1,0 +1,59 @@
+{
+  "schema_version": "1.0.0",
+  "target_id": "TNG-DISC-01",
+  "classification": "LITTLE_RED_DOT",
+  "is_synthetic_scenario": true,
+  "provenance_type": "Illustrative synthetic exploration scenario (Not an observed astronomical source)",
+  "authoritative_source": {
+    "script": "scripts/export_tng_web_dataset.py",
+    "dataset": "perandam-psi/src/data/tng_goods_s_mock_508.json",
+    "secondary_dataset": "perandam-psi/src/data/tng_jwst_deep_field.json",
+    "historical_issue": "#5"
+  },
+  "coordinates": {
+    "frame": "ICRS (J2000)",
+    "ra_deg": 53.169,
+    "dec_deg": -27.801,
+    "ecliptic_lambda_deg": 41.1876,
+    "ecliptic_beta_deg": -45.1982,
+    "ecliptic_source": "astropy.coordinates.BarycentricTrueEcliptic",
+    "note": "Mock GOODS-S projection around field center (53.15, -27.78) deg"
+  },
+  "redshift": {
+    "authoritative_z": 6.85,
+    "review_discrepancy_z": 7.2,
+    "discrepancy_resolution": "Authoritative catalogue/script value is z = 6.85 (recorded in #5, scripts/export_tng_web_dataset.py, and tng_goods_s_mock_508.json). The z = 7.2 value appeared in an external review specification and is retained here for comparative feasibility checking without overwriting #5."
+  },
+  "cosmology": {
+    "preset": "TNG_COSMOLOGY (Planck 2015)",
+    "H0_km_s_Mpc": 67.74,
+    "Om0": 0.3089,
+    "Ode0": 0.6911,
+    "t_universe_at_z_6_85_Gyr": 0.7866,
+    "t_universe_at_z_7_20_Gyr": 0.7369,
+    "luminosity_distance_at_z_6_85_Mpc": 68861.27,
+    "luminosity_distance_at_z_7_20_Mpc": 72934.91
+  },
+  "model_parameters_in_catalogue": {
+    "log_mstar": 9.85,
+    "stellar_mass_msun": 7100000000.0,
+    "sfr_msun_per_yr": 3.8,
+    "av_mag": 0.25,
+    "tau_diffuse": 0.23,
+    "tau_birth": 0.46,
+    "t_onset_gyr": 1.0,
+    "tau_gyr": 2.0,
+    "metallicity_Z": 0.0142,
+    "log10_Z": -1.8477,
+    "cosmic_age_consistency_note": "WARNING: t_onset = 1.0 Gyr exceeds t_universe(z=6.85) = 0.7866 Gyr and t_universe(z=7.2) = 0.7369 Gyr. Validated SFH runs at z=6.85 must bound t_onset <= t_universe(z) (e.g. <= 0.75 Gyr)."
+  },
+  "rarity_metrics_in_catalogue": {
+    "static_discovery_profile_rarity_sigma": 5.1,
+    "computed_mahalanobis_D_M": 5.43,
+    "computed_chi2_df6": 29.49,
+    "computed_p_value_df6": 4.905e-05,
+    "computed_empirical_percentile": "Top 1.77% Empirical Outlier",
+    "reference_population_N": 508,
+    "discrepancy_note": "scripts/export_tng_web_dataset.py overwrites top-level rarity_score=5.43 dynamically via calculate_mahalanobis_scores() over N=508 mock galaxies, while discovery_profile.rarity_sigma remained static at 5.10."
+  }
+}

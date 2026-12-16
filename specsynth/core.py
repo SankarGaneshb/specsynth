@@ -303,7 +303,13 @@ def _gen_params(block: np.ndarray, seed: int, block_info=None) -> np.ndarray:
     return p
 
 
-def sfh_from_params(p: np.ndarray, ages: np.ndarray, mets: np.ndarray) -> np.ndarray:
+def sfh_from_params(
+    p: np.ndarray,
+    ages: np.ndarray,
+    mets: np.ndarray,
+    redshift: float | np.ndarray | None = None,
+    cosmo: Any = None,
+) -> np.ndarray:
     """Delayed-tau SFH x Gaussian metallicity distribution -> (n, T*Z) masses."""
     from specsynth.sfh import compute_delayed_tau_sfh
 
@@ -319,6 +325,8 @@ def sfh_from_params(p: np.ndarray, ages: np.ndarray, mets: np.ndarray) -> np.nda
         mets_z=mets,
         log_z_centre=log_z,
         z_dispersion=0.3,
+        redshift=redshift,
+        cosmo=cosmo,
     )
 
 
@@ -333,6 +341,25 @@ def synth_block(
     use_gpu: bool = False,
 ) -> np.ndarray:
     """One chunk: (n,K)@(K,w) twice, then dust attenuation. Pure numpy/CuPy, no I/O."""
+    if sfh.ndim != 2 or ssp.ndim != 2:
+        raise ValueError(f"sfh {sfh.shape} and ssp {ssp.shape} must both be 2D arrays.")
+    if sfh.shape[1] != ssp.shape[0]:
+        raise ValueError(
+            f"Incompatible SFH/SSP grid dimensions: sfh.shape[1]={sfh.shape[1]} != ssp.shape[0]={ssp.shape[0]}."
+        )
+    if not (0 <= int(n_young_k) <= ssp.shape[0]):
+        raise ValueError(f"n_young_k={n_young_k} must be in [0, {ssp.shape[0]}].")
+    if len(tau_d) != sfh.shape[0] or len(tau_b) != sfh.shape[0]:
+        raise ValueError(
+            f"tau_d ({len(tau_d)}) and tau_b ({len(tau_b)}) must match sfh row count ({sfh.shape[0]})."
+        )
+    if np.any(tau_d < 0.0) or np.any(tau_b < 0.0):
+        raise ValueError("Dust optical depths tau_d and tau_b must be non-negative.")
+    if len(k_d) != ssp.shape[1] or len(k_b) != ssp.shape[1]:
+        raise ValueError(
+            f"Attenuation curves k_d ({len(k_d)}) and k_b ({len(k_b)}) must match ssp wavelength count ({ssp.shape[1]})."
+        )
+
     if use_gpu:
         from specsynth.gpu import synth_block_gpu
         return synth_block_gpu(sfh, tau_d, tau_b, ssp, k_d, k_b, n_young_k)

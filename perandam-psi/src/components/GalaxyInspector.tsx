@@ -386,18 +386,22 @@ av          = ${currentAv.toFixed(3)}
 sfr         = ${galaxy.sfr.toFixed(3)}  # M_sun/yr
 t_onset     = ${typeof tOnsetVal === 'number' ? tOnsetVal.toFixed(3) : 'None  # Not declared in record'}  # Gyr
 tau         = ${typeof tauVal === 'number' ? tauVal.toFixed(3) : 'None  # Not declared in record'}  # Gyr e-folding timescale
-metallicity = ${typeof metVal === 'number' ? metVal.toFixed(4) : 'None  # Not declared in record'}  # log(Z/Z_sun)
+metallicity = ${typeof metVal === 'number' ? metVal.toFixed(4) : 'None  # Not declared in record'}  # Linear mass fraction Z
+log_z       = float(np.log10(metallicity)) if isinstance(metallicity, (int, float)) and metallicity > 0 else -1.85
 tau_d       = ${tauDVal.toFixed(3)}  # Diffuse ISM dust
 tau_b       = ${tauBVal.toFixed(3)}  # Birth cloud dust
 
 # 2. Load Reference Grid (analytical_reference proxy or genuine python-fsps)
 grid_path = find_default_fsps_grid()
-adapter = FSPSAdapter(filepath=grid_path)
+adapter = FSPSAdapter(filepath=grid_path, allow_analytical=True)
 ssp_data = adapter.load()
 
-# 3. Form Delayed-Tau SFH normalized to stellar mass with exact parameters
-p = np.array([[log_mstar, t_onset, tau, metallicity]], dtype=np.float32)
-sfh = sfh_from_params(p, ssp_data.ages, ssp_data.mets)
+# 3. Form Delayed-Tau SFH normalized to stellar mass with exact parameters (bounded by cosmic age)
+t_univ      = TNG_COSMOLOGY.cosmic_time_gyr(redshift)
+t_onset_eff = min(float(t_onset), 0.95 * t_univ) if isinstance(t_onset, (int, float)) and t_onset > 0 else 0.5 * t_univ
+tau_eff     = float(tau) if isinstance(tau, (int, float)) and tau > 0 else 1.0
+p = np.array([[log_mstar, t_onset_eff, tau_eff, log_z]], dtype=np.float32)
+sfh = sfh_from_params(p, ssp_data.ages, ssp_data.mets, redshift=redshift, cosmo=TNG_COSMOLOGY)
 
 # 4. Attenuation Curves (Charlot & Fall 2000)
 ny = int((ssp_data.ages < 1e7).sum()) * len(ssp_data.mets)

@@ -45,16 +45,18 @@ export const ProposalGeneratorModal: React.FC<ProposalGeneratorModalProps> = ({
   const cosLambda = (Math.cos(decRad) * Math.cos(raRad)) / cosBeta;
   const lambdaDeg = (((Math.atan2(sinLambda, cosLambda) * 180.0) / Math.PI) + 360.0) % 360.0;
 
-  // JWST Field of Regard: targets with |beta| ~ 45 deg have two observability windows per year
-  const annualDays = Math.abs(betaDeg) > 40 ? 190 : 120;
-  const visibilitySummary = `Annual Visibility: ~${annualDays} days/year (2 operational windows: Oct 20 - Jan 25 & May 25 - Aug 28). Ecliptic: λ = ${lambdaDeg.toFixed(1)}°, β = ${betaDeg.toFixed(1)}°.`;
+  // JWST Field of Regard: |beta| >= 45 deg transitions to a single continuous visibility window; |beta| < 45 deg has two >=50d windows
+  const visibilityRegime = Math.abs(betaDeg) >= 45
+    ? 'Single continuous annual window (|β| ≥ 45° regime; verify exact dates in STScI jwst_gtvt / APT)'
+    : 'Two annual windows ≥50 days each (|β| < 45° regime; verify exact dates in STScI jwst_gtvt / APT)';
+  const visibilitySummary = `${visibilityRegime}. Ecliptic: λ = ${lambdaDeg.toFixed(2)}°, β = ${betaDeg.toFixed(2)}°.`;
 
-  // Target acquisition scoping
+  // Target acquisition scoping (STScI JDox WATA vs MSATA)
   const isSpectroscopy = followup.instrument.includes('NIRSpec') || followup.mode.includes('Grism') || followup.instrument.includes('MIRI');
   const targetAcquisitionDetail = followup.instrument.includes('NIRSpec')
-    ? 'CRITICAL: NIRSpec fixed-slit / micro-shutter array requires Wide Aperture Target Acquisition (WATA) using a bright reference star (V < 20.0 mag, SNR > 20) located within 2.0 arcmin of target.'
+    ? 'NIRSpec TA: WATA (1.6"×1.6" S1600A1, pointing-only, FS/IFU/BOTS, using target or offset star in F110W/F140X/CLEAR) vs. MSATA (5–8 Gaia-aligned stars, pointing+roll, required for MOS).'
     : followup.instrument.includes('MIRI')
-    ? 'MIRI Target Acquisition: Autonomous peakup or direct target acquisition star required for low-resolution prism spectroscopy.'
+    ? 'MIRI TA: Small-angle maneuver via MIRI Imager channel (F560W, F1000W, F1500W, or FND).'
     : 'NIRCam Direct Imaging: Point-and-shoot Module A/B imaging; no dedicated target acquisition star required.';
 
   const planningSheet = `=== JWST OBSERVING FEASIBILITY & HEURISTIC PLANNING SPECIFICATION ===
@@ -79,10 +81,11 @@ Primary Science Goal:  ${followup.science_goal}
 [TARGET ACQUISITION CONSTRAINTS]
 ${targetAcquisitionDetail}
 
-[ASTROPHYSICAL INTERPRETATIONS & EVIDENCE]
+[ASTROPHYSICAL INTERPRETATIONS & MODEL LIMITATIONS]
 Candidate Int. A:      ${profile.hypotheses.primary}
 Candidate Int. B:      ${profile.hypotheses.alternative}
 Required Observation:  ${profile.hypotheses.required_observations || 'High-resolution rest-frame optical spectroscopy.'}
+Model Limitation:      Stellar-population forward model alone does not include AGN accretion-disk continuum, torus emission, or broad emission lines; cannot establish or exclude an AGN interpretation.
 `;
 
   const tOnset = galaxy.t_onset;
@@ -92,23 +95,28 @@ Required Observation:  ${profile.hypotheses.required_observations || 'High-resol
   const pythonScript = `"""
 SpecSynth & FSPS Verification Script for ${galaxy.id}
 Target: ${profile.class_title} (D_M = ${profile.rarity_sigma.toFixed(2)})
-Parity Tolerance: |Δm| < 0.02 mag between JS integration and Python SpecSynth.
+Parity Tolerance: |Δm| < 0.02 mag between JS integration and Python SpecSynth (verified in CI).
 """
 
+import math
+import numpy as np
 from specsynth.adapters.fsps import FSPSAdapter, find_default_fsps_grid
 from specsynth.core import attenuation_curve, sfh_from_params, synth_block
 from specsynth.cosmology import TNG_COSMOLOGY, project_per_galaxy_photometry_chunk
 from specsynth.filters import get_filter
-import numpy as np
 
 # Physical coordinates & parameters
 ra, dec, z = ${galaxy.ra.toFixed(6)}, ${galaxy.dec.toFixed(6)}, ${galaxy.redshift.toFixed(3)}
 log_mstar, av = ${galaxy.log_mstar.toFixed(2)}, ${galaxy.av.toFixed(3)}
-t_onset, tau, met = ${typeof tOnset === 'number' ? tOnset.toFixed(3) : 'None'}, ${typeof tau === 'number' ? tau.toFixed(3) : 'None'}, ${typeof met === 'number' ? met.toFixed(4) : 'None'}  # Set explicit values if undeclared in record
+t_onset, tau, met = ${typeof tOnset === 'number' ? tOnset.toFixed(3) : 'None'}, ${typeof tau === 'number' ? tau.toFixed(3) : 'None'}, ${typeof met === 'number' ? met.toFixed(4) : 'None'}  # t_onset [Gyr], tau [Gyr], Z (linear)
+log_z = math.log10(met) if (met is not None and met > 0) else -1.85  # sfh_from_params expects log10(Z)
 
-# Execute forward model
-ssp = FSPSAdapter(filepath=find_default_fsps_grid()).load()
-sfh = sfh_from_params(np.array([[log_mstar, t_onset, tau, met]], dtype=np.float32), ssp.ages, ssp.mets)
+# Execute forward model (use allow_analytical=True for bundled analytical_reference grid, or pass genuine FSPS grid)
+ssp = FSPSAdapter(filepath=find_default_fsps_grid(), allow_analytical=True).load()
+t_univ = TNG_COSMOLOGY.cosmic_time_gyr(z)
+t_onset_eff = min(float(t_onset), 0.95 * t_univ) if isinstance(t_onset, (int, float)) and t_onset > 0 else 0.5 * t_univ  # Enforce t_onset <= t_universe(z)
+tau_eff = float(tau) if isinstance(tau, (int, float)) and tau > 0 else 1.0
+sfh = sfh_from_params(np.array([[log_mstar, t_onset_eff, tau_eff, log_z]], dtype=np.float32), ssp.ages, ssp.mets, redshift=z, cosmo=TNG_COSMOLOGY)
 kd = attenuation_curve(ssp.wave, -0.7).astype(np.float32)
 kb = attenuation_curve(ssp.wave, -1.3).astype(np.float32)
 ny = int((ssp.ages < 1e7).sum()) * len(ssp.mets)
