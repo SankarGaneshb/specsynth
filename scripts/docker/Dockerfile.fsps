@@ -1,0 +1,19 @@
+FROM python:3.12-slim-bookworm
+
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    gfortran \
+    gcc \
+    g++ \
+    git \
+    make \
+    && rm -rf /var/lib/apt/lists/*
+
+# Clone and build Fortran FSPS + python-fsps
+ENV SPS_HOME=/opt/fsps
+RUN git clone --depth 1 https://github.com/cconroy20/fsps.git ${SPS_HOME}
+RUN pip install --no-cache-dir numpy scipy astropy h5py pytest dask[array] zarr fsspec
+RUN FFLAGS="-fPIC" pip install --no-cache-dir fsps
+
+WORKDIR /workspace
+CMD ["pytest", "tests/test_cross_validation.py", "-v"]
