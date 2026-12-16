@@ -1,280 +1,640 @@
 {
-  "baseline_sha": "8e36648d7bad3959cdd8ed32c0232f0370fec461",
-  "tested_commit_sha": "54bb372dfb095613328eb1989088e02e837523ac",
-  "tested_branch": "main",
+  "mode": "forward",
+  "configured_forward_baseline_sha": "b329a274492ae32daa7d4a2d57daffc438d80631",
+  "requested_base_ref": "b329a274492ae32daa7d4a2d57daffc438d80631",
+  "comparison_base_sha": "b329a274492ae32daa7d4a2d57daffc438d80631",
+  "target_commit_sha": "b70b73f23f1a7077e5568d8ac4bd91310a54f21c",
+  "tested_branch": "feat/issue-50-51-validation",
   "is_shallow_clone": false,
-  "status": "CONFORMANT",
+  "used_merge_base": true,
+  "status": "FORWARD_VERIFIED",
   "passed": true,
-  "allowed_core_files": [
-    "specsynth/__init__.py",
-    "specsynth/adapters/__init__.py",
-    "specsynth/adapters/base.py",
-    "specsynth/adapters/conformance.py",
-    "specsynth/adapters/fsps.py",
-    "specsynth/cli.py",
-    "specsynth/contracts/__init__.py",
-    "specsynth/contracts/data_mode.py",
-    "specsynth/contracts/evolution.py",
-    "specsynth/contracts/galaxy3d.py",
-    "specsynth/contracts/mcp.py",
-    "specsynth/contracts/photometry.py",
-    "specsynth/contracts/result.py",
-    "specsynth/contracts/simulation.py",
-    "specsynth/contracts/ssp.py",
-    "specsynth/core.py",
-    "specsynth/cosmology.py",
-    "specsynth/data/filters/filter_manifest.json",
-    "specsynth/evolution.py",
-    "specsynth/filters.py",
-    "specsynth/governance/__init__.py",
-    "specsynth/governance/baseline_verifier.py",
-    "specsynth/igm.py",
-    "specsynth/mcp/bridge.py",
-    "specsynth/mcp/server.py",
-    "specsynth/provenance.py",
-    "specsynth/sfh.py",
-    "specsynth/simulation.py",
-    "specsynth/transforms.py"
-  ],
-  "modified_core_files": [
-    {
-      "file_path": "specsynth/__init__.py",
-      "change_type": "M",
-      "lines_added": 12,
-      "lines_deleted": 0,
-      "milestone": "P0-P6",
-      "issue": "#14-#28",
-      "feature": "Top-level package namespace and public API exports"
-    },
+  "changed_core_files": [
     {
       "file_path": "specsynth/adapters/__init__.py",
       "change_type": "M",
-      "lines_added": 13,
-      "lines_deleted": 1,
-      "milestone": "P0",
-      "issue": "#14",
-      "feature": "Dynamic adapter plugin registry and entry-point discovery"
-    },
-    {
-      "file_path": "specsynth/adapters/conformance.py",
-      "change_type": "A",
-      "lines_added": 285,
-      "lines_deleted": 0,
-      "milestone": "P6",
-      "issue": "#20",
-      "feature": "11-point mathematical and scientific invariant conformance suite"
+      "lines_added": 3,
+      "lines_deleted": 1
     },
     {
       "file_path": "specsynth/adapters/fsps.py",
       "change_type": "M",
-      "lines_added": 180,
-      "lines_deleted": 41,
-      "milestone": "P1",
-      "issue": "#15",
-      "feature": "Authentic FSPS ASCII spectral grid loader and exporter"
+      "lines_added": 72,
+      "lines_deleted": 24
     },
     {
       "file_path": "specsynth/cli.py",
       "change_type": "M",
       "lines_added": 18,
-      "lines_deleted": 8,
-      "milestone": "P0",
-      "issue": "#47",
-      "feature": "Enforce FSPS provenance gate and batch lightcone redshift output"
-    },
-    {
-      "file_path": "specsynth/contracts/__init__.py",
-      "change_type": "M",
-      "lines_added": 75,
-      "lines_deleted": 0,
-      "milestone": "P0",
-      "issue": "#14",
-      "feature": "Canonical contract schemas namespace exports"
-    },
-    {
-      "file_path": "specsynth/contracts/data_mode.py",
-      "change_type": "A",
-      "lines_added": 1180,
-      "lines_deleted": 0,
-      "milestone": "P5",
-      "issue": "#32",
-      "feature": "Canonical DataMode and scientific provenance classifications (v1.0.0)"
-    },
-    {
-      "file_path": "specsynth/contracts/evolution.py",
-      "change_type": "A",
-      "lines_added": 277,
-      "lines_deleted": 0,
-      "milestone": "P3",
-      "issue": "#17,#27",
-      "feature": "Canonical EvolutionaryTrackContract, ProgenitorNode, and MergerEvent (v1.0.0)"
-    },
-    {
-      "file_path": "specsynth/contracts/galaxy3d.py",
-      "change_type": "M",
-      "lines_added": 317,
-      "lines_deleted": 0,
-      "milestone": "P0,#16",
-      "issue": "#14,#16",
-      "feature": "Canonical Galaxy3DContract and ParticleBatchContract (v1.0.0)"
-    },
-    {
-      "file_path": "specsynth/contracts/mcp.py",
-      "change_type": "M",
-      "lines_added": 247,
-      "lines_deleted": 9,
-      "milestone": "P0,#18",
-      "issue": "#14,#18",
-      "feature": "Canonical MCP Tool Schemas and M8ven annotations (v1.0.0)"
-    },
-    {
-      "file_path": "specsynth/contracts/photometry.py",
-      "change_type": "M",
-      "lines_added": 48,
-      "lines_deleted": 1,
-      "milestone": "P0,#15",
-      "issue": "#14,#15",
-      "feature": "Canonical SyntheticObservationContract and PhotometryPointContract (v1.0.0)"
-    },
-    {
-      "file_path": "specsynth/contracts/result.py",
-      "change_type": "A",
-      "lines_added": 1095,
-      "lines_deleted": 0,
-      "milestone": "P5",
-      "issue": "#35",
-      "feature": "Canonical Scientific Result Contract and Researcher Diagnostics/Remediation (v1.0.0)"
+      "lines_deleted": 8
     },
     {
       "file_path": "specsynth/core.py",
       "change_type": "M",
-      "lines_added": 14,
-      "lines_deleted": 14,
-      "milestone": "P1",
-      "issue": "#15",
-      "feature": "GEMM spectral matrix contraction and Charlot & Fall (2000) dust"
-    },
-    {
-      "file_path": "specsynth/cosmology.py",
-      "change_type": "M",
-      "lines_added": 83,
-      "lines_deleted": 8,
-      "milestone": "P1",
-      "issue": "#15",
-      "feature": "FlatLambdaCDM cosmological distance measures and TNG cosmology"
+      "lines_added": 28,
+      "lines_deleted": 1
     },
     {
       "file_path": "specsynth/data/filters/filter_manifest.json",
       "change_type": "M",
       "lines_added": 129,
-      "lines_deleted": 17,
-      "milestone": "P2",
-      "issue": "#47",
-      "feature": "Extended STScI/SVO filter throughput provenance metadata"
+      "lines_deleted": 17
     },
     {
       "file_path": "specsynth/evolution.py",
-      "change_type": "A",
-      "lines_added": 619,
-      "lines_deleted": 0,
-      "milestone": "P3",
-      "issue": "#17,#27",
-      "feature": "Cosmic-time FLRW evolution, Leitner-Kravtsov recycling, and SubLink merger trees"
+      "change_type": "M",
+      "lines_added": 0,
+      "lines_deleted": 0
     },
     {
       "file_path": "specsynth/governance/__init__.py",
-      "change_type": "A",
-      "lines_added": 38,
-      "lines_deleted": 0,
-      "milestone": "P6",
-      "issue": "#29",
-      "feature": "Governance and frozen baseline verification namespace"
+      "change_type": "M",
+      "lines_added": 10,
+      "lines_deleted": 0
     },
     {
       "file_path": "specsynth/governance/baseline_verifier.py",
-      "change_type": "A",
-      "lines_added": 719,
-      "lines_deleted": 0,
-      "milestone": "P6",
-      "issue": "#29",
-      "feature": "Frozen P0 baseline verification engine and shallow-clone handling"
+      "change_type": "M",
+      "lines_added": 283,
+      "lines_deleted": 1
     },
     {
       "file_path": "specsynth/mcp/bridge.py",
       "change_type": "M",
-      "lines_added": 125,
-      "lines_deleted": 11,
-      "milestone": "P4",
-      "issue": "#18",
-      "feature": "Local HTTP/JSON-RPC bridge server for frontend and Node.js parity"
-    },
-    {
-      "file_path": "specsynth/mcp/server.py",
-      "change_type": "M",
-      "lines_added": 888,
-      "lines_deleted": 122,
-      "milestone": "P4",
-      "issue": "#18",
-      "feature": "Canonical Model Context Protocol (MCP) server implementation"
+      "lines_added": 0,
+      "lines_deleted": 0
     },
     {
       "file_path": "specsynth/provenance.py",
-      "change_type": "A",
-      "lines_added": 172,
-      "lines_deleted": 0,
-      "milestone": "P1",
-      "issue": "#15",
-      "feature": "Cryptographic SHA-256 provenance manifest generator"
+      "change_type": "M",
+      "lines_added": 13,
+      "lines_deleted": 1
     },
     {
       "file_path": "specsynth/sfh.py",
-      "change_type": "A",
-      "lines_added": 141,
-      "lines_deleted": 0,
-      "milestone": "P1",
-      "issue": "#15",
-      "feature": "Delayed-tau SFH synthesis and strict mass conservation"
-    },
-    {
-      "file_path": "specsynth/simulation.py",
-      "change_type": "A",
-      "lines_added": 638,
-      "lines_deleted": 0,
-      "milestone": "P2",
-      "issue": "#16",
-      "feature": "Simulation galaxy particle ingestion and truth-in-labeling"
-    },
-    {
-      "file_path": "specsynth/transforms.py",
-      "change_type": "A",
-      "lines_added": 288,
-      "lines_deleted": 0,
-      "milestone": "P2",
-      "issue": "#16",
-      "feature": "Physical coordinate frames, Center-of-Mass, and angular momentum alignment"
+      "change_type": "M",
+      "lines_added": 57,
+      "lines_deleted": 13
     }
   ],
-  "unauthorized_core_files": [],
   "external_plugin_files": [
-    "examples/external_engine_plugin/README.md",
-    "examples/external_engine_plugin/cb2026_engine.py",
-    "examples/external_engine_plugin/external_adapter.py",
     "examples/external_engine_plugin/fsps_external_adapter.py",
-    "examples/external_engine_plugin/pyproject.toml",
-    "examples/external_engine_plugin/run_external_workflow.py",
     "examples/external_engine_plugin/run_genuine_external_workflow.py"
   ],
-  "diagnostic_summary": "P0 Frozen Baseline Verification: CONFORMANT. All 24 modified core files are documented under authorized roadmap milestones. External adapter plugin files (7 files) are strictly isolated.",
+  "other_changed_files": [
+    {
+      "file_path": ".agents/skills/reviewer-catalog-qa/",
+      "change_type": "??",
+      "lines_added": 0,
+      "lines_deleted": 0
+    },
+    {
+      "file_path": ".agents/skills/reviewer-mcp-developer/",
+      "change_type": "??",
+      "lines_added": 0,
+      "lines_deleted": 0
+    },
+    {
+      "file_path": ".agents/skills/reviewer-observational-astronomer/",
+      "change_type": "??",
+      "lines_added": 0,
+      "lines_deleted": 0
+    },
+    {
+      "file_path": ".agents/skills/reviewer-simulation-sps/",
+      "change_type": "??",
+      "lines_added": 0,
+      "lines_deleted": 0
+    },
+    {
+      "file_path": ".agents/skills/reviewer-student-beginner/",
+      "change_type": "??",
+      "lines_added": 0,
+      "lines_deleted": 0
+    },
+    {
+      "file_path": ".github/workflows/ci.yml",
+      "change_type": "M",
+      "lines_added": 7,
+      "lines_deleted": 3
+    },
+    {
+      "file_path": ".gitignore",
+      "change_type": "M",
+      "lines_added": 1,
+      "lines_deleted": 0
+    },
+    {
+      "file_path": "PARKING_LOT.md",
+      "change_type": "M",
+      "lines_added": 2,
+      "lines_deleted": 0
+    },
+    {
+      "file_path": "README.md",
+      "change_type": "M",
+      "lines_added": 7,
+      "lines_deleted": 7
+    },
+    {
+      "file_path": "baseline_verification_report.json",
+      "change_type": "M",
+      "lines_added": 487,
+      "lines_deleted": 184
+    },
+    {
+      "file_path": "benchmark_external_engine_acceptance.json",
+      "change_type": "M",
+      "lines_added": 3,
+      "lines_deleted": 3
+    },
+    {
+      "file_path": "benchmark_external_engine_manifest.json",
+      "change_type": "M",
+      "lines_added": 11,
+      "lines_deleted": 11
+    },
+    {
+      "file_path": "benchmark_one_galaxy_manifest.json",
+      "change_type": "M",
+      "lines_added": 13,
+      "lines_deleted": 13
+    },
+    {
+      "file_path": "docs/contributing.md",
+      "change_type": "M",
+      "lines_added": 1,
+      "lines_deleted": 0
+    },
+    {
+      "file_path": "docs/governance/SPECSYNTH_PROJECT_SCORECARD.md",
+      "change_type": "M",
+      "lines_added": 46,
+      "lines_deleted": 0
+    },
+    {
+      "file_path": "docs/governance/claim_validation_matrix.md",
+      "change_type": "A",
+      "lines_added": 70,
+      "lines_deleted": 0
+    },
+    {
+      "file_path": "docs/governance/external_review_package.md",
+      "change_type": "A",
+      "lines_added": 46,
+      "lines_deleted": 0
+    },
+    {
+      "file_path": "docs/governance/forward_development_baseline.md",
+      "change_type": "A",
+      "lines_added": 52,
+      "lines_deleted": 0
+    },
+    {
+      "file_path": "docs/governance/fsps_docker_wsl_guide.md",
+      "change_type": "A",
+      "lines_added": 47,
+      "lines_deleted": 0
+    },
+    {
+      "file_path": "docs/governance/perandam_review_rubric.md",
+      "change_type": "??",
+      "lines_added": 0,
+      "lines_deleted": 0
+    },
+    {
+      "file_path": "docs/governance/repro_packet_latest.json",
+      "change_type": "A",
+      "lines_added": 59,
+      "lines_deleted": 0
+    },
+    {
+      "file_path": "docs/governance/reviewer_readiness_assessment.md",
+      "change_type": "M",
+      "lines_added": 2,
+      "lines_deleted": 2
+    },
+    {
+      "file_path": "docs/guides/getting-started-tng-jwst.md",
+      "change_type": "M",
+      "lines_added": 2,
+      "lines_deleted": 2
+    },
+    {
+      "file_path": "docs/guides/perandam_user_personas.md",
+      "change_type": "A",
+      "lines_added": 134,
+      "lines_deleted": 0
+    },
+    {
+      "file_path": "docs/guides/troubleshooting.md",
+      "change_type": "M",
+      "lines_added": 1,
+      "lines_deleted": 1
+    },
+    {
+      "file_path": "docs/guides/validation-and-benchmarks.md",
+      "change_type": "M",
+      "lines_added": 8,
+      "lines_deleted": 8
+    },
+    {
+      "file_path": "docs/science/tng_disc_01_jwst_feasibility.md",
+      "change_type": "A",
+      "lines_added": 52,
+      "lines_deleted": 0
+    },
+    {
+      "file_path": "docs/science/tng_disc_01_target_record.json",
+      "change_type": "A",
+      "lines_added": 59,
+      "lines_deleted": 0
+    },
+    {
+      "file_path": "docs/science/tng_disc_01_validation_report.md",
+      "change_type": "A",
+      "lines_added": 37,
+      "lines_deleted": 0
+    },
+    {
+      "file_path": "github/workflows/kaggle-gpu.yml",
+      "change_type": "M",
+      "lines_added": 0,
+      "lines_deleted": 0
+    },
+    {
+      "file_path": "paper/benchmark_manifest_memory.json",
+      "change_type": "A",
+      "lines_added": 93,
+      "lines_deleted": 0
+    },
+    {
+      "file_path": "paper/benchmark_manifest_tng_jwst.json",
+      "change_type": "M",
+      "lines_added": 33,
+      "lines_deleted": 20
+    },
+    {
+      "file_path": "paper/filter_manifest.json",
+      "change_type": "M",
+      "lines_added": 129,
+      "lines_deleted": 17
+    },
+    {
+      "file_path": "paper/paper.md",
+      "change_type": "M",
+      "lines_added": 5,
+      "lines_deleted": 5
+    },
+    {
+      "file_path": "perandam-psi/mcp-ui/",
+      "change_type": "??",
+      "lines_added": 0,
+      "lines_deleted": 0
+    },
+    {
+      "file_path": "perandam-psi/mcp_server.mjs",
+      "change_type": "M",
+      "lines_added": 0,
+      "lines_deleted": 0
+    },
+    {
+      "file_path": "perandam-psi/package-lock.json",
+      "change_type": "M",
+      "lines_added": 0,
+      "lines_deleted": 0
+    },
+    {
+      "file_path": "perandam-psi/package.json",
+      "change_type": "M",
+      "lines_added": 0,
+      "lines_deleted": 0
+    },
+    {
+      "file_path": "perandam-psi/src/App.tsx",
+      "change_type": "M",
+      "lines_added": 179,
+      "lines_deleted": 128
+    },
+    {
+      "file_path": "perandam-psi/src/components/CosmicFontScaleSelector.tsx",
+      "change_type": "A",
+      "lines_added": 96,
+      "lines_deleted": 0
+    },
+    {
+      "file_path": "perandam-psi/src/components/CosmicTimeScrubber.tsx",
+      "change_type": "M",
+      "lines_added": 4,
+      "lines_deleted": 4
+    },
+    {
+      "file_path": "perandam-psi/src/components/GalaxyInspector.tsx",
+      "change_type": "M",
+      "lines_added": 69,
+      "lines_deleted": 64
+    },
+    {
+      "file_path": "perandam-psi/src/components/GuideModal.tsx",
+      "change_type": "M",
+      "lines_added": 127,
+      "lines_deleted": 42
+    },
+    {
+      "file_path": "perandam-psi/src/components/LightconeCanvas3D.tsx",
+      "change_type": "M",
+      "lines_added": 31,
+      "lines_deleted": 31
+    },
+    {
+      "file_path": "perandam-psi/src/components/MilkyWayComparator3D.tsx",
+      "change_type": "M",
+      "lines_added": 12,
+      "lines_deleted": 12
+    },
+    {
+      "file_path": "perandam-psi/src/components/Navbar.tsx",
+      "change_type": "M",
+      "lines_added": 188,
+      "lines_deleted": 170
+    },
+    {
+      "file_path": "perandam-psi/src/components/ProposalGeneratorModal.tsx",
+      "change_type": "M",
+      "lines_added": 22,
+      "lines_deleted": 14
+    },
+    {
+      "file_path": "perandam-psi/src/components/SentryAuditModal.tsx",
+      "change_type": "M",
+      "lines_added": 38,
+      "lines_deleted": 38
+    },
+    {
+      "file_path": "perandam-psi/src/data/custom_galaxies.json",
+      "change_type": "M",
+      "lines_added": 0,
+      "lines_deleted": 0
+    },
+    {
+      "file_path": "perandam-psi/src/types/galaxy.ts",
+      "change_type": "M",
+      "lines_added": 0,
+      "lines_deleted": 0
+    },
+    {
+      "file_path": "perandam-psi/test/e2e_loaf.mjs",
+      "change_type": "M",
+      "lines_added": 10,
+      "lines_deleted": 2
+    },
+    {
+      "file_path": "perandam-psi/test/mcp_server.test.ts",
+      "change_type": "M",
+      "lines_added": 0,
+      "lines_deleted": 0
+    },
+    {
+      "file_path": "perandam-psi/test/physics.test.ts",
+      "change_type": "M",
+      "lines_added": 0,
+      "lines_deleted": 0
+    },
+    {
+      "file_path": "publication/README.md",
+      "change_type": "A",
+      "lines_added": 60,
+      "lines_deleted": 0
+    },
+    {
+      "file_path": "publication/archive/README.md",
+      "change_type": "A",
+      "lines_added": 9,
+      "lines_deleted": 0
+    },
+    {
+      "file_path": "publication/archive/specsynth_astronomy_and_computing.docx",
+      "change_type": "A",
+      "lines_added": 0,
+      "lines_deleted": 0
+    },
+    {
+      "file_path": "publication/build_docx.py",
+      "change_type": "A",
+      "lines_added": 257,
+      "lines_deleted": 0
+    },
+    {
+      "file_path": "publication/evidence/benchmark_evidence.md",
+      "change_type": "A",
+      "lines_added": 65,
+      "lines_deleted": 0
+    },
+    {
+      "file_path": "publication/evidence/evidence_register.json",
+      "change_type": "A",
+      "lines_added": 146,
+      "lines_deleted": 0
+    },
+    {
+      "file_path": "publication/evidence/reproducibility.md",
+      "change_type": "A",
+      "lines_added": 73,
+      "lines_deleted": 0
+    },
+    {
+      "file_path": "publication/evidence/validation_evidence.md",
+      "change_type": "A",
+      "lines_added": 72,
+      "lines_deleted": 0
+    },
+    {
+      "file_path": "publication/manuscript/figures/fig1_pipeline.png",
+      "change_type": "A",
+      "lines_added": 0,
+      "lines_deleted": 0
+    },
+    {
+      "file_path": "publication/manuscript/figures/fig2_sed_photometry_overlay.png",
+      "change_type": "A",
+      "lines_added": 0,
+      "lines_deleted": 0
+    },
+    {
+      "file_path": "publication/manuscript/figures/fig3_memory_usage.png",
+      "change_type": "A",
+      "lines_added": 0,
+      "lines_deleted": 0
+    },
+    {
+      "file_path": "publication/manuscript/manuscript.md",
+      "change_type": "A",
+      "lines_added": 125,
+      "lines_deleted": 0
+    },
+    {
+      "file_path": "publication/manuscript/references.bib",
+      "change_type": "A",
+      "lines_added": 239,
+      "lines_deleted": 0
+    },
+    {
+      "file_path": "publication/regenerate_figures.py",
+      "change_type": "A",
+      "lines_added": 216,
+      "lines_deleted": 0
+    },
+    {
+      "file_path": "publication/review/independent_review.md",
+      "change_type": "A",
+      "lines_added": 43,
+      "lines_deleted": 0
+    },
+    {
+      "file_path": "publication/review/issues_register.md",
+      "change_type": "A",
+      "lines_added": 15,
+      "lines_deleted": 0
+    },
+    {
+      "file_path": "publication/review/revision_history.md",
+      "change_type": "A",
+      "lines_added": 9,
+      "lines_deleted": 0
+    },
+    {
+      "file_path": "publication/submission/cover_letter.md",
+      "change_type": "A",
+      "lines_added": 25,
+      "lines_deleted": 0
+    },
+    {
+      "file_path": "publication/submission/declarations.md",
+      "change_type": "A",
+      "lines_added": 25,
+      "lines_deleted": 0
+    },
+    {
+      "file_path": "publication/submission/highlights.md",
+      "change_type": "A",
+      "lines_added": 11,
+      "lines_deleted": 0
+    },
+    {
+      "file_path": "publication/submission/submission_checklist.md",
+      "change_type": "A",
+      "lines_added": 24,
+      "lines_deleted": 0
+    },
+    {
+      "file_path": "sample_models/fsps/fsps_genuine_chabrier_mist.spec",
+      "change_type": "A",
+      "lines_added": 1255,
+      "lines_deleted": 0
+    },
+    {
+      "file_path": "scripts/benchmark_memory_rss.py",
+      "change_type": "A",
+      "lines_added": 196,
+      "lines_deleted": 0
+    },
+    {
+      "file_path": "scripts/docker/Dockerfile.fsps",
+      "change_type": "A",
+      "lines_added": 19,
+      "lines_deleted": 0
+    },
+    {
+      "file_path": "scripts/generate_repro_packet.py",
+      "change_type": "A",
+      "lines_added": 149,
+      "lines_deleted": 0
+    },
+    {
+      "file_path": "scripts/run_fsps_validation.ps1",
+      "change_type": "A",
+      "lines_added": 29,
+      "lines_deleted": 0
+    },
+    {
+      "file_path": "scripts/run_kaggle_gpu.py",
+      "change_type": "M",
+      "lines_added": 0,
+      "lines_deleted": 0
+    },
+    {
+      "file_path": "scripts/validate_one_galaxy_fsps.py",
+      "change_type": "M",
+      "lines_added": 3,
+      "lines_deleted": 3
+    },
+    {
+      "file_path": "scripts/validate_tng_jwst.py",
+      "change_type": "M",
+      "lines_added": 162,
+      "lines_deleted": 19
+    },
+    {
+      "file_path": "scripts/verify_frozen_baseline.py",
+      "change_type": "M",
+      "lines_added": 132,
+      "lines_deleted": 26
+    },
+    {
+      "file_path": "scripts/verify_p6_external_engine.py",
+      "change_type": "M",
+      "lines_added": 12,
+      "lines_deleted": 2
+    },
+    {
+      "file_path": "tests/test_baseline_verifier.py",
+      "change_type": "M",
+      "lines_added": 277,
+      "lines_deleted": 0
+    },
+    {
+      "file_path": "tests/test_benchmark.py",
+      "change_type": "M",
+      "lines_added": 12,
+      "lines_deleted": 0
+    },
+    {
+      "file_path": "tests/test_bridge_security.py",
+      "change_type": "M",
+      "lines_added": 0,
+      "lines_deleted": 0
+    },
+    {
+      "file_path": "tests/test_external_engine_workflow.py",
+      "change_type": "M",
+      "lines_added": 35,
+      "lines_deleted": 5
+    },
+    {
+      "file_path": "tests/test_tng_disc_01_validation.py",
+      "change_type": "A",
+      "lines_added": 338,
+      "lines_deleted": 0
+    },
+    {
+      "file_path": "tests/test_tng_jwst_validation.py",
+      "change_type": "M",
+      "lines_added": 70,
+      "lines_deleted": 11
+    }
+  ],
+  "historical_reference": {
+    "p0_baseline_sha": "8e36648d7bad3959cdd8ed32c0232f0370fec461",
+    "p0_baseline_tag": "p0-architecture-freeze",
+    "accepted_implementation_sha": "eee0f15e88ecc0f2842c8852878a27504535bb24",
+    "evidence_checkpoint_sha": "0e78bee74ca53bc08311577a30325baba2d88b35"
+  },
+  "diagnostic_summary": "Forward Baseline Verification: FORWARD_VERIFIED. Compared b329a274492a..b70b73f23f1a (base_ref=b329a274492a). Core files changed: 11, External plugin files: 2, Other files changed: 90.",
   "environment": {
     "os_platform": "Windows-11-10.0.26300-SP0",
     "python_version": "3.13.1",
     "git_available": true
   },
-  "timestamp_utc": "2026-12-08T11:23:39Z",
-  "mode": "historical",
-  "evidence_lineage": {
-    "tested_implementation_commit": "54bb372dfb095613328eb1989088e02e837523ac",
-    "baseline_commit": "8e36648d7bad3959cdd8ed32c0232f0370fec461",
-    "lineage_note": "tested_commit_sha identifies the exact implementation commit audited against the frozen P0 baseline. If a subsequent chore(evidence) commit records updated report JSONs without altering source files, that evidence commit's parent is tested_commit_sha."
-  }
+  "base_is_ancestor": true,
+  "timestamp_utc": "2026-12-16T13:16:13Z"
 }

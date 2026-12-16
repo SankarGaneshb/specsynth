@@ -265,3 +265,24 @@ No delivery or scientific-validation status is advanced by issue reorganisation.
 | **G3 — Reproducibility** | **Partial** | Requires clean-environment end-to-end reproduction record from immutable inputs through exports. |
 | **G5 — Independent review** | **Not established** | External engineering/governance review of CI Run #142 passed; independent astrophysical domain review of the bounded 4-workflow package remains next. |
 | **G6 — Release readiness** | **Not ready to claim E4 scientific validation** | Software engineering & governance gates are green; scientific validation (G2/G3) and external domain review (G5) remain open. |
+
+---
+
+## 15. Review update — 2026-12-16 (Issues #47–#51)
+
+**Reference commits:**
+- `af3bb81`: Enforced FSPS provenance gate (`specsynth/cli.py`, `specsynth/adapters/fsps.py`) and filter manifest metadata (`#47`).
+- `c8cefdc`: Analytical proxy labeling in PerandamΨ Navbar (`#48`, `#49`).
+- `168e3b8`: `TNG-DISC-01` validation, JWST feasibility & WATA/MSATA/visibility audit, SFH cosmic-age consistency (`specsynth/sfh.py`, `specsynth/core.py`), independent CSV/trapezoid photometry reference, executable Python/JS parity test (`tests/test_tng_disc_01_validation.py`), and `PL-008` in `PARKING_LOT.md` (`#50`).
+- Issue `#51` (`REPRO-01` / `REV-01` preparation): Added `scripts/generate_repro_packet.py`, Docker/WSL2 `python-fsps` cross-validation runner (`scripts/run_fsps_validation.ps1`, `scripts/docker/Dockerfile.fsps`, `docs/governance/fsps_docker_wsl_guide.md`), and sanitized external review dossier (`docs/governance/external_review_package.md`).
+
+### Updated gate & dimension posture
+
+| Gate / Dimension | 2026-12-16 posture | Evidence & remaining work |
+|---|---|---|
+| **G1 — Data authenticity** | **Software controls tested (E3); independent sign-off pending** | `3D-01` and `PHYS-02` SHA-256/header controls verified; packaged in `external_review_package.md` for independent sign-off. |
+| **G2 — Scientific correctness** | **Partial (E3 expanded; E4 pending)** | Independent photometry & Python/JS parity (`#50`) and SFH cosmic-age guards added. Live `python-fsps` (`SPS-01`) ready via Docker/WSL2 (`scripts/run_fsps_validation.ps1`); external `E4` sign-off pending. |
+| **G3 — Reproducibility** | **Automated packet ready (`REPRO-01`); clean-env archive generated** | `scripts/generate_repro_packet.py` binds commit SHA, runtime versions, immutable input SHA-256s, test counts (separating skips), and `FORWARD_VERIFIED` baseline output into `docs/governance/repro_packet_latest.json`. |
+| **G4 — Interface integrity** | **Software controls tested (E3)** | Executable Python/JS photometry parity (`|Δm| < 0.02 mag`) added in `tests/test_tng_disc_01_validation.py` alongside `test_mcp_parity.py` and `perandam-psi` E2E/LoAF gates. |
+| **G5 — Independent review** | **Ready for HIL external astrophysicist review** | Sanitized dossier (`docs/governance/external_review_package.md`) prepared with sign-off template for qualified external domain review. |
+| **G6 — Release readiness** | **Not ready to claim E4 until G5 external sign-off** | `reviewer_readiness_assessment.md` and Scorecard reconciled; awaiting HIL external review and live Docker/WSL2 `python-fsps` execution. |

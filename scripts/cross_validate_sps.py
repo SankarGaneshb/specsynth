@@ -393,6 +393,7 @@ def validate_live_python_fsps(n_test: int = 10) -> dict[str, Any]:
         compute_vega_mags=False,
         zcontinuous=1,
         imf_type=1,
+        add_dust_emission=False,
         dust_type=0,
         dust1=0.6,
         dust2=0.3,

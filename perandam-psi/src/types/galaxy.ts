@@ -249,6 +249,8 @@ export interface Galaxy {
   snr?: Record<string, number>;
   apparent_mag: number;
   sed: SedPoint[];
+  sed_frame?: 'rest' | 'observed';
+  sed_units?: string;
 }
 
 export interface CatalogManifest {

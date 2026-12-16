@@ -1,0 +1,59 @@
+{
+  "schema_version": "1.0.0",
+  "repro_id": "REPRO-01",
+  "generated_utc": "2026-12-16T13:16:14Z",
+  "git": {
+    "commit_sha": "b70b73f23f1a7077e5568d8ac4bd91310a54f21c",
+    "branch": "feat/issue-50-51-validation"
+  },
+  "environment": {
+    "os": "Windows",
+    "python_version": "3.13.1",
+    "node_version": "v22.15.1",
+    "packages": {
+      "numpy": "2.5.4",
+      "scipy": "1.18.1",
+      "astropy": "8.0.2",
+      "h5py": "3.16.0",
+      "zarr": "3.4.2",
+      "dask": "2026.8.0",
+      "pytest": "9.2.0",
+      "fsps": "not_installed"
+    }
+  },
+  "immutable_input_sha256": {
+    "sample_models/3d/tng100_subhalo_real.hdf5": "8f5853a5fb4b5af9eaf2e67e39e9ce8c7bb04018d61c37b58d609f4731860c31",
+    "sample_models/evolution/tng100_subhalo_424601_sublink_tree.json": "10ac59358b957c97ccf4628073f17b2d201713614a9c1cc702ff8651bf108b40",
+    "sample_models/fsps/fsps_genuine_chabrier_mist.spec": "efd7aa2e25d7c0b7c8306d671d164d2aaa3451cc0ed2b4104eb70cc3c32636ed",
+    "specsynth/data/filters/filter_manifest.json": "ab1b3bfdeceda69cc67fdc092ed23c64cc5b2e840978190b24b14863f910525e",
+    "docs/science/tng_disc_01_target_record.json": "9859b6cb168dfbf3ed8a5d132d5f8c3c1a5641e0426c1a4aebb84116f0f39fee"
+  },
+  "checks": {
+    "bounded_python_validation": {
+      "targets": [
+        "tests/test_validation_external.py",
+        "tests/test_simulation_3d.py",
+        "tests/test_merger_tree_evolution.py",
+        "tests/test_tng_disc_01_validation.py",
+        "tests/test_external_engine_workflow.py",
+        "tests/test_cross_validation.py"
+      ],
+      "exit_code": 0,
+      "counts": {
+        "passed": 62,
+        "failed": 0,
+        "skipped": 1,
+        "errors": 0
+      }
+    },
+    "perandam_psi_js_tests": {
+      "exit_code": 0,
+      "passed": 51,
+      "failed": 0
+    },
+    "forward_baseline_verifier": {
+      "exit_code": 0,
+      "status": "FORWARD_VERIFIED"
+    }
+  }
+}

@@ -2,8 +2,8 @@
 **Audit & Evidence Packet for GitHub Issues [#22](https://github.com/SankarGaneshb/specsynth/issues/22), [#32](https://github.com/SankarGaneshb/specsynth/issues/32), & [#33](https://github.com/SankarGaneshb/specsynth/issues/33)**
 
 > [!IMPORTANT]
-> **Audit Status: FULLY RECONCILED & AUDITED FOR INDEPENDENT REVIEW**
-> This document audits all deliverables from **Milestones 1 through 7 (P0 to P6)** plus P1 Scientific Provenance Truth (Issues #32 & #33) against the strict 6-dimensional evidence standard established in Issue #22, the Truth-in-Labeling / Provenance Reconciliation mandates of Issue #32, and the End-to-End Truthful Execution Reporting standard of Issue #33.
+> **Audit Status: TEST-CONFORMANT (`E3` SOFTWARE CONTROLS) — EXTERNAL `E4` SIGN-OFF TRACKED SEPARATELY**
+> This document audits software conformance across **Milestones 1 through 7 (P0 to P6)** and Issues `#32`, `#33`, and `#47`–`#51`. `CONFIRMED` below denotes `TEST-CONFORMANT (E3)` software verification; scientific trust release gates (**G1, G2, G3, G5, G6**) and `E4` independent astrophysical validation are tracked in [`SPECSYNTH_PROJECT_SCORECARD.md`](SPECSYNTH_PROJECT_SCORECARD.md) and [`claim_validation_matrix.md`](claim_validation_matrix.md).
 
 ---
 

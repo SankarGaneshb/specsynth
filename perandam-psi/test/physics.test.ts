@@ -120,3 +120,25 @@ test('Physics: In-Browser Forward Modeling & Evolutionary Tracks', () => {
   assert.ok(track.length > 5, 'Track must contain multiple redshift steps');
   assert.strictEqual(track[0].z, 0.2, 'Track start redshift must be 0.2');
 });
+
+test('Physics: MyGalaxy Custom Fixture Uses Valid Rest-Frame SED (RP-01 / RP-04)', () => {
+  const __filename = fileURLToPath(import.meta.url);
+  const __dirname = path.dirname(__filename);
+  const customPath = path.resolve(__dirname, '../src/data/custom_galaxies.json');
+  const catalogPath = path.resolve(__dirname, '../src/data/tng_100_calibration.json');
+
+  const customData = JSON.parse(fs.readFileSync(customPath, 'utf8'));
+  const tngData = JSON.parse(fs.readFileSync(catalogPath, 'utf8'));
+  const myGalaxy = customData.galaxies.find((g: { id: string }) => g.id === 'MyGalaxy');
+
+  assert.ok(myGalaxy, 'MyGalaxy must exist in custom_galaxies.json');
+  assert.strictEqual(myGalaxy.sed_frame, 'rest', 'MyGalaxy SED must be tagged rest-frame');
+  assert.ok(myGalaxy.sed.length >= 20, `Expected >= 20 rest-frame SED points, got ${myGalaxy.sed.length}`);
+  assert.ok(myGalaxy.sed[0].wave < 4000, 'Rest-frame SED must cover UV/optical < 4000 A');
+
+  const modeled = forwardModelGalaxy(myGalaxy.sed, myGalaxy.redshift, myGalaxy.redshift, myGalaxy.av, myGalaxy.av, tngData.filters);
+  for (const band of ['jwst_f090w', 'jwst_f150w', 'jwst_f200w', 'jwst_f277w', 'jwst_f356w', 'jwst_f444w']) {
+    const m = modeled.mags[band];
+    assert.ok(Number.isFinite(m) && m > 22.0 && m < 27.0, `Expected realistic AB mag in [22, 27] for ${band}, got ${m}`);
+  }
+});

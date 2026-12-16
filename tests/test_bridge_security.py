@@ -46,6 +46,28 @@ def test_run_bridge_server_refuses_non_loopback_without_allow_remote():
         run_bridge_server(host="192.168.1.50", port=8999, allow_remote=False)
 
 
+def test_allow_remote_does_not_print_full_secret_token(capsys):
+    """Verify --allow-remote never prints the full ephemeral secret token to stdout/stderr."""
+    mock_httpd = MagicMock()
+    mock_httpd.serve_forever.side_effect = KeyboardInterrupt()
+    with (
+        patch("specsynth.mcp.bridge.ThreadingHTTPServer", return_value=mock_httpd),
+        patch("specsynth.mcp.bridge.SpecsynthMCPServer", return_value=MagicMock()),
+    ):
+        try:
+            run_bridge_server(host="0.0.0.0", port=8999, allow_remote=True, token=None)
+        except KeyboardInterrupt:
+            pass
+    captured = capsys.readouterr()
+    tok = BridgeHTTPHandler.auth_token
+    assert tok is not None and len(tok) == 32
+    assert tok not in captured.out
+    assert tok not in captured.err
+    assert tok[:6] in captured.out
+    BridgeHTTPHandler.auth_token = None
+    BridgeHTTPHandler.allow_remote = False
+
+
 def test_http_bridge_bearer_token_enforcement(tmp_path):
     """Test 401 Unauthorized when token is missing/invalid, 200 when valid."""
     port = 18991

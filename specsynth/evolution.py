@@ -188,24 +188,6 @@ def verify_mass_assembly(
     }
     return is_physical, report
 
-    final_m_star = masses[-1]
-    final_m_formed = m_formed_cumulative[-1] if len(m_formed_cumulative) > 0 else 0.0
-
-    # Surviving fraction should be reasonable for stellar populations (0.45 to 0.70)
-    # If final_m_formed == 0 or single node, fallback check
-    surviving_fraction = (final_m_star / final_m_formed) if final_m_formed > 0 else 0.58
-
-    is_physical = final_m_star > 0.0 and (0.30 <= surviving_fraction <= 1.20)
-
-    report = {
-        "final_stellar_mass_msun": float(final_m_star),
-        "total_formed_mass_msun": float(final_m_formed),
-        "surviving_fraction": round(float(surviving_fraction), 3),
-        "is_physical": bool(is_physical),
-        "n_snapshots": len(nodes),
-    }
-    return is_physical, report
-
 
 def synthesize_evolutionary_photometry(
     track: EvolutionaryTrackContract,

@@ -597,6 +597,7 @@ export const MilkyWayComparator3D: React.FC<MilkyWayComparator3DProps> = ({
   const [isCopied, setIsCopied] = useState<boolean>(false);
   const [activeTab, setActiveTab] = useState<'matrix' | 'timeline' | 'proposal'>('matrix');
   const [isSheetCollapsed, setIsSheetCollapsed] = useState<boolean>(false);
+  const [webglError, setWebglError] = useState<string | null>(null);
 
   // Auto-resize Three.js canvas when bottom drawer collapses or expands
   useEffect(() => {
@@ -647,6 +648,7 @@ export const MilkyWayComparator3D: React.FC<MilkyWayComparator3DProps> = ({
       });
     } catch (err) {
       console.warn('[PerandamΨ] WebGL context creation failed in MilkyWayComparator3D:', err);
+      setWebglError('WebGL 3D context is unavailable in this browser or headless environment. Switch to 2D Sky mode to inspect galaxies.');
       return;
     }
     renderer.setSize(width, height);
@@ -1465,6 +1467,14 @@ export const MilkyWayComparator3D: React.FC<MilkyWayComparator3DProps> = ({
           </div>
         )}
       </div>
+      {webglError && (
+        <div role="alert" className="absolute inset-0 z-40 flex items-center justify-center bg-cosmos-950/90 p-6">
+          <div className="max-w-md rounded-xl border border-amber-500/40 bg-cosmos-900 p-5 text-center shadow-2xl">
+            <h3 className="text-sm font-bold text-amber-300 mb-2">3D WebGL Stage Unavailable</h3>
+            <p className="text-xs text-slate-300 leading-relaxed">{webglError}</p>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
