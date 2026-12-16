@@ -23,6 +23,8 @@ Audit Specsynth & PerandamΨ from the perspective of a pipeline/survey QA engine
    - Verify `Catalog Sentry: <pristine>/<total>` pill and `QC Failed Anomalies` filter match the underlying dataset manifest.
 4. **Dask/Zarr Scalability & Determinism (`specsynth/core.py`, `specsynth/catalog.py`):**
    - Verify adaptive chunk sizing, batched Zarr writes, and deterministic RNG seeding (`[seed, loc]`) independent of cluster layout.
+5. **Cross-View QA Invariants (`RP-03`, `RP-05`, `RP-07`):**
+   - Verify 3D Lightcone/Stage surface `QC Anomaly` / `sentry_status` markers (`RP-03`), `sentry.py` validates SED spectral breaks (`measure_d4000_break`, `measure_uv_slope`, `RP-05`), and Discovery targets (`TNG-DISC-01`..`03`) carry `PRISTINE` Sentry status (`RP-07`).
 
 ## Output Format
 1. Rate all 10 common parameters (`RP-01`–`RP-10` from `docs/governance/perandam_review_rubric.md`) using `1–5` or `N/A`, with 1-line `file:line` evidence for each rating.

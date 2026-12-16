@@ -23,6 +23,8 @@ Audit Specsynth & PerandamΨ from the perspective of a developer integrating `sp
    - Verify malformed JSON-RPC requests, unknown tools, missing galaxy IDs, and superseded/aborted async requests fail cleanly without stale state corruption.
 4. **Documentation & Agent Integration (`docs/guides/mcp_agent_integration.md`, `AGENTS.md`):**
    - Verify tool names, CLI commands (`python -m specsynth.mcp.server`, `npm run mcp`, `python -m specsynth.mcp.bridge --port 8000`), and JSON-RPC examples match current code.
+5. **MCP Onboarding & Domain Payload Coverage (`RP-01`, `RP-03`, `RP-05`, `RP-06`):**
+   - Verify MCP quickstart/onboarding (`RP-01`), `specsynth_get_3d_galaxy` & `perandam-psi/mcp-ui/` (`RP-03`), `specsynth_inspect_galaxy` SED array schema/units (`RP-05`), and `specsynth_inspect_galaxy` NIRCam photometry parity (`RP-06`). Mark `RP-02` `N/A` only with an explicit justification if no 2D Sky Canvas MCP tool exists.
 
 ## Output Format
 1. Rate all 10 common parameters (`RP-01`–`RP-10` from `docs/governance/perandam_review_rubric.md`) using `1–5` or `N/A`, with 1-line `file:line` evidence for each rating.

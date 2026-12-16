@@ -24,6 +24,8 @@ Audit Specsynth & PerandamΨ from the perspective of an extragalactic observer e
 4. **JWST Observing Feasibility (`ProposalGeneratorModal.tsx`, `docs/science/tng_disc_01_jwst_feasibility.md`):**
    - Verify mode wavelength coverage (e.g., NIRSpec G395H/F290LP $2.87$–$5.27\ \mu\mathrm{m}$, PRISM/CLEAR $0.60$–$5.30\ \mu\mathrm{m}$, MIRI MRS $4.90$–$27.90\ \mu\mathrm{m}$).
    - Verify WATA (`S1600A1`, pointing-only) vs. MSATA (5–8 Gaia stars, pointing+roll) accuracy and removal of unverified hardcoded date windows.
+5. **Responsiveness & AI Proposal Assistant MCP (`RP-10`):**
+   - Verify `psi_query_hypotheses` and `psi_inspect_galaxy` return accurate outlier/photometry payloads and UI remains responsive under LoAF/CLS budgets.
 
 ## Output Format
 1. Rate all 10 common parameters (`RP-01`–`RP-10` from `docs/governance/perandam_review_rubric.md`) using `1–5` or `N/A`, with 1-line `file:line` evidence for each rating.

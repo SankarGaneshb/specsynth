@@ -24,6 +24,8 @@ Audit Specsynth & PerandamΨ from the perspective of a high-school/undergraduate
    - **Smog Test ($A_V$ slider):** Increasing $A_V$ attenuates UV/blue flux more strongly than IR flux (`Charlot & Fall 2000`) without amplifying flux.
 4. **3D Stage Comparator (`MilkyWayComparator3D.tsx`, `LightconeCanvas3D.tsx`):**
    - Verify WebGL/fallback rendering works reliably and units/scales are clearly explained.
+5. **Performance, Bridge Resilience & Beginner MCP Access (`RP-10`):**
+   - Verify browser LoAF/CLS budgets, clean fallback when Python `:8000` is offline, and clear beginner-accessible MCP/IDE entry points (`npm run mcp`, `mcp-ui`).
 
 ## Output Format
 1. Rate all 10 common parameters (`RP-01`–`RP-10` from `docs/governance/perandam_review_rubric.md`) using `1–5` or `N/A`, with 1-line `file:line` evidence for each rating.

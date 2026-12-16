@@ -12,10 +12,19 @@ Aligned with [`SPECSYNTH_PROJECT_SCORECARD.md`](SPECSYNTH_PROJECT_SCORECARD.md) 
 - **3 — Functional with Concerns (`P2`):** Works end-to-end but has UX, wording, or edge-case polish gaps.
 - **4 — Verified & Solid (`E3`):** Behaviorally tested, fail-closed, accurate, and clear for the persona.
 - **5 — Reference-Grade (`E4`):** Independently validated against external references with zero open concerns.
-- **`N/A`:** Outside this persona's direct domain (never counted as `5` or `0`).
+- **`N/A`:** Permitted **only** when a parameter is genuinely outside the persona's surface with a documented strong reason (e.g., a purely visual 2D HTML5 Canvas renderer with no MCP tool equivalent). Never use `N/A` to skip a real touchpoint (for instance, Students & Beginners can still use MCP/IDE integrations and experience `RP-10` browser performance).
 
 > [!IMPORTANT]
 > **No Weighted Average:** A high rating on one parameter never compensates for a `1` or `2` on another. Any parameter rated `<= 2` by any persona blocks release sign-off until resolved or explicitly waived.
+
+## 1.5 Cross-Persona Evaluation Lenses
+
+| Persona | Secondary Touchpoints Covered |
+|---|---|
+| **P1: Student & Beginner** | `RP-10` via Standalone responsiveness (LoAF/CLS budgets), bridge fallback, and beginner MCP/IDE setup clarity. |
+| **P2: Observational Astronomer** | `RP-10` via browser responsiveness and MCP hypothesis/inspection tools (`psi_query_hypotheses`, `psi_inspect_galaxy`). |
+| **P4: Catalog QA & Pipeline** | `RP-03` (3D QC anomaly markers), `RP-05` (`measure_d4000_break`/`measure_uv_slope` in `sentry.py`), `RP-07` (`PRISTINE` Sentry gating on Discovery candidates). |
+| **P5: AI Agents & Workflow Dev** | `RP-01` (MCP onboarding docs), `RP-03` (`specsynth_get_3d_galaxy` & `mcp-ui`), `RP-05` (`inspect_galaxy` SED schema), `RP-06` (`inspect_galaxy` photometry schema). `RP-02` (2D HTML5 Sky Canvas pan/zoom) is `N/A` unless a 2D sky MCP tool is added. |
 
 ---
 
