@@ -237,7 +237,7 @@ class FSPSAdapter(BaseAdapter):
             compute_vega_mags=False,
             zcontinuous=1,
             imf_type=imf_code,
-            add_nebular_emission=self.add_nebular_emission,
+            add_neb_emission=self.add_nebular_emission,
         )
 
         if self.metallicities is None:

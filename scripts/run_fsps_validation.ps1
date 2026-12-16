@@ -15,7 +15,7 @@ $RepoRoot = (Resolve-Path "$PSScriptRoot\..").Path
 
 if (-not $UseWSL) {
     Write-Host "[*] Building specsynth-fsps-validator Docker image..." -ForegroundColor Cyan
-    docker build -t specsynth-fsps-validator -f "$RepoRoot\scripts\docker\Dockerfile.fsps" "$RepoRoot"
+    docker build -t specsynth-fsps-validator -f "$RepoRoot\scripts\docker\Dockerfile.fsps" "$RepoRoot\scripts\docker"
     if ($LASTEXITCODE -ne 0) { throw "Docker build failed." }
 
     Write-Host "[*] Running live python-fsps cross-validation (tests/test_cross_validation.py)..." -ForegroundColor Cyan
